@@ -20,7 +20,7 @@ export function Forecast({ scope, runId, station, refresh }: Filters & { station
                 <dl className="tiles">
                   <Tile name="Forecast origin" value={format(first.origin)} />
                   <Tile name="Input data cutoff" value={first.input_cutoff ? format(first.input_cutoff) : "Unknown"} />
-                  <Tile name="Serving model" value={<code>{first.model_id}</code>} />
+                  <ForecastSource modelId={first.model_id} />
                 </dl>
                 <ForecastTrend rows={data} origin={first.origin} />
                 <Table caption="Forecast predictions" head={["Hour ending", "Hours ahead", "PM2.5 (µg/m³)", "Status"]}
@@ -35,6 +35,14 @@ export function Forecast({ scope, runId, station, refresh }: Filters & { station
       }}
     </Loaded>
   );
+}
+
+function ForecastSource({ modelId }: { modelId: string }) {
+  if (modelId.startsWith("persistence:")) {
+    return <Tile name="Serving policy" value="Persistence baseline"
+      note={<>Repeats the last complete hour. Version <code>{modelId}</code></>} />;
+  }
+  return <Tile name="Serving model" value={<code>{modelId}</code>} />;
 }
 
 function ForecastTrend({ rows, origin }: { rows: Row[]; origin: string }) {
