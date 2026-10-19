@@ -4,6 +4,7 @@ import { Chart, Table, hours } from "../Chart";
 import { HOUR, number, useTime } from "../format";
 import type { Forecast as Row, Reply, Station } from "../types";
 import { Card, Loaded, Notice, StatusChip, Tile } from "../ui";
+import { ForecastMetrics } from "./ForecastMetrics";
 
 export function Forecast({ scope, runId, station, refresh }: Filters & { station: Station }) {
   const format = useTime();
@@ -13,24 +14,28 @@ export function Forecast({ scope, runId, station, refresh }: Filters & { station
       {({ data, meta }) => {
         const first = data[0];
         return (
-          <Card title={`Forecast for ${station.name ?? station.station_id}`} note={<StatusChip status={meta.status} />}>
-            {first ? (
-              <>
-                {meta.reason && <p className="lead">{meta.reason}</p>}
-                <dl className="tiles">
-                  <Tile name="Forecast origin" value={format(first.origin)} />
-                  <Tile name="Input data cutoff" value={first.input_cutoff ? format(first.input_cutoff) : "Unknown"} />
-                  <ForecastSource modelId={first.model_id} />
-                </dl>
-                <ForecastTrend rows={data} origin={first.origin} />
-                <Table caption="Forecast predictions" head={["Hour ending", "Hours ahead", "PM2.5 (µg/m³)", "Status"]}
-                  rows={data.map((f) => [format(f.valid_time), f.horizon_hours, number(f.prediction_ug_m3),
-                    <StatusChip status={f.status} />])} />
-              </>
-            ) : (
-              <Notice title="No forecast available">{meta.reason ?? "No predictions are available for this station."}</Notice>
-            )}
-          </Card>
+          <>
+            <Card title={`Forecast for ${station.name ?? station.station_id}`} note={<StatusChip status={meta.status} />}
+              className="forecast-card">
+              {first ? (
+                <>
+                  {meta.reason && <p className="lead">{meta.reason}</p>}
+                  <dl className="tiles">
+                    <Tile name="Forecast origin" value={format(first.origin)} />
+                    <Tile name="Input data cutoff" value={first.input_cutoff ? format(first.input_cutoff) : "Unknown"} />
+                    <ForecastSource modelId={first.model_id} />
+                  </dl>
+                  <ForecastTrend rows={data} origin={first.origin} />
+                  <Table caption="Forecast predictions" head={["Hour ending", "Hours ahead", "PM2.5 (µg/m³)", "Status"]}
+                    rows={data.map((f) => [format(f.valid_time), f.horizon_hours, number(f.prediction_ug_m3),
+                      <StatusChip status={f.status} />])} />
+                </>
+              ) : (
+                <Notice title="No forecast available">{meta.reason ?? "No predictions are available for this station."}</Notice>
+              )}
+            </Card>
+            {first && <ForecastMetrics modelId={first.model_id} refresh={refresh} />}
+          </>
         );
       }}
     </Loaded>
