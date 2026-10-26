@@ -26,6 +26,7 @@ export function Forecast({ scope, runId, station, refresh }: Filters & { station
                     <ForecastSource modelId={first.model_id} />
                   </dl>
                   <ForecastTrend rows={data} origin={first.origin} />
+                  <h3>Forecast by hour</h3>
                   <Table caption="Forecast predictions" head={["Hour ending", "Hours ahead", "PM2.5 (µg/m³)", "Status"]}
                     rows={data.map((f) => [format(f.valid_time), f.horizon_hours, number(f.prediction_ug_m3),
                       <StatusChip status={f.status} />])} />
