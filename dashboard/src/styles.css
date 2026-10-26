@@ -160,8 +160,13 @@ th { position: sticky; top: 0; background: var(--surface); font-weight: 600; fon
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--wash); }
 .verdict { text-align: right; font-weight: 500; }
-.unavailable { display: grid; gap: 10px; max-width: 70ch; }
-.unavailable ul { list-style: disc; padding-left: 20px; }
+.forecast-card .tiles { align-items: start; margin-bottom: 16px; }
+.forecast-card .lead + .tiles { margin-top: 12px; }
+.forecast-card > .scroll { max-height: 360px; }
+.forecast-trend { min-width: 0; }
+.forecast-trend .chart { margin-top: 8px; }
+.forecast-trend .plot { overflow-x: auto; }
+.model-performance th, .model-performance td { padding-right: 10px; }
 .mae-cell { display: grid; gap: 4px; justify-items: start; }
 .mae-track { inline-size: 3.5rem; height: 4px; border-radius: 2px; background: var(--wash); }
 .mae-track span { display: block; height: 100%; border-radius: inherit; }
@@ -171,6 +176,8 @@ th { position: sticky; top: 0; background: var(--surface); font-weight: 600; fon
 @media (max-width: 640px) {
   main { padding: 16px; }
   .top, .demo { padding-inline: 16px; }
+  .forecast-card, .model-performance { padding-inline: 14px; }
+  .forecast-card .tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
   .record { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .verdict { text-align: left; }
   .events li { grid-template-columns: 20px minmax(0, 1fr); }
