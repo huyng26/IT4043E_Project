@@ -162,6 +162,11 @@ th { position: sticky; top: 0; background: var(--surface); font-weight: 600; fon
 .verdict { text-align: right; font-weight: 500; }
 .unavailable { display: grid; gap: 10px; max-width: 70ch; }
 .unavailable ul { list-style: disc; padding-left: 20px; }
+.mae-cell { display: grid; gap: 4px; justify-items: start; }
+.mae-track { inline-size: 3.5rem; height: 4px; border-radius: 2px; background: var(--wash); }
+.mae-track span { display: block; height: 100%; border-radius: inherit; }
+.mae-model { background: var(--series-1); }
+.mae-baseline { background: var(--series-2); }
 
 @media (max-width: 640px) {
   main { padding: 16px; }
