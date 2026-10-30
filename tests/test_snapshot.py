@@ -11,7 +11,8 @@ import tempfile
 import unittest
 
 from collectors.snapshot import (
-    build_row, export_snapshot, load_snapshot, outbox_records, validate_row,
+    build_row, export_snapshot, load_snapshot, load_snapshot_contents, outbox_records,
+    validate_row,
 )
 from models import MeasurementEvent, canonical_json, digest
 
@@ -87,6 +88,20 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(first, second)
         for name in ("manifest.json", "records.jsonl", "catalog.json", "station-weather.json"):
             self.assertEqual((self.root / "first" / name).read_bytes(), (self.root / "second" / name).read_bytes())
+
+    def test_load_contents_exposes_verified_context_and_original_envelopes(self):
+        manifest = self.export()
+        path = self.root / "snapshot"
+        contents = load_snapshot_contents(path, expected_snapshot_id=manifest["snapshot_id"])
+        self.assertEqual((contents.manifest, contents.rows), load_snapshot(path))
+        self.assertEqual(contents.catalog, self.catalog)
+        self.assertEqual(contents.mappings, self.mappings)
+        expected = [(row["topic"], row["envelope"]) for row in outbox()]
+        self.assertEqual(list(contents.envelopes()), expected)
+
+        (path / "station-weather.json").write_bytes(b"{}\n")
+        with self.assertRaisesRegex(ValueError, "checksum mismatch: station-weather.json"):
+            load_snapshot_contents(path)
 
     def test_catalog_and_mapping_order_are_canonical_including_silent_sensors(self):
         extra_sensor = {**self.catalog["sensors"][0], "station_id": "openaq:8", "sensor_id": "99"}

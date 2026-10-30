@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from models import MeasurementEvent, canonical_json, digest, utc_time
@@ -374,8 +375,23 @@ def export_snapshot(records, output, *, catalog, mappings, metadata,
     return manifest
 
 
-def load_snapshot(path, *, expected_snapshot_id=None, max_records=DEFAULT_MAX_RECORDS):
-    """Verify a frozen snapshot, optionally pinning a trusted content ID."""
+@dataclass
+class SnapshotContents:
+    """One verified read of the manifest, records, and their frozen context."""
+
+    manifest: dict
+    rows: list[dict]
+    catalog: dict
+    mappings: dict
+
+    def envelopes(self):
+        """Yield the original topic and a decoded copy of each source envelope."""
+        for row in self.rows:
+            yield row["original_topic"], _json(validate_row(row))
+
+
+def load_snapshot_contents(path, *, expected_snapshot_id=None, max_records=DEFAULT_MAX_RECORDS):
+    """Verify all snapshot files and return the records with their validated context."""
     path = Path(path)
     manifest = _json((path / "manifest.json").read_bytes())
     _object(manifest, MANIFEST_FIELDS, "snapshot manifest")
@@ -426,7 +442,14 @@ def load_snapshot(path, *, expected_snapshot_id=None, max_records=DEFAULT_MAX_RE
         raise ValueError("catalog sensors must use canonical order")
     if mappings["mappings"] != sorted(mappings["mappings"], key=lambda m: (m["station_id"], m["model"], m["location_id"])):
         raise ValueError("station-weather mappings must use canonical order")
-    return manifest, rows
+    return SnapshotContents(manifest, rows, catalog, mappings)
+
+
+def load_snapshot(path, *, expected_snapshot_id=None, max_records=DEFAULT_MAX_RECORDS):
+    """Verify a frozen snapshot and return its manifest and transport rows."""
+    snapshot = load_snapshot_contents(path, expected_snapshot_id=expected_snapshot_id,
+                                      max_records=max_records)
+    return snapshot.manifest, snapshot.rows
 
 
 def _read_jsonl(path):
