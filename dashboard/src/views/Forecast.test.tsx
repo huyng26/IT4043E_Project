@@ -65,4 +65,23 @@ describe("forecast predictions", () => {
     expect(within(chart).getByText("24 h ahead")).toBeTruthy();
     expect(within(chart).getByText("No prediction was published.")).toBeTruthy();
   });
+
+  it("identifies a served persistence baseline and loads the trained model's metrics", async () => {
+    routes[forecasts] = reply([prediction(1, { model_id: "persistence:model-1" })]);
+    routes["/api/v1/models/persistence%3Amodel-1/metrics"] = routes[metrics];
+
+    render(<Forecast {...props} />);
+    expect(await screen.findByText("Persistence baseline")).toBeTruthy();
+    expect(await screen.findByText("No model metrics were saved")).toBeTruthy();
+    expect(vi.mocked(fetch).mock.calls.map(([target]) => target)).toContain("/api/v1/models/persistence%3Amodel-1/metrics");
+  });
+
+  it("keeps row states visible when every published prediction is unavailable", async () => {
+    routes[forecasts] = reply([prediction(1, { prediction_ug_m3: null, input_cutoff: null, status: "unavailable" })]);
+    render(<Forecast {...props} />);
+    expect(await screen.findByText("No usable predictions")).toBeTruthy();
+    expect(screen.getByText("Unknown")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: "Forecast predictions" })).getByText("Unavailable")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "24-hour PM2.5 forecast" })).toBeNull();
+  });
 });
