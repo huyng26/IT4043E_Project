@@ -1,4 +1,4 @@
-"""Paired normal/noisy multisource experiment builder (P2.1–P2.4).
+"""Paired normal/noisy multisource experiment builder (P2.1–P2.5).
 
 ``build`` reads a verified frozen multisource snapshot (``collectors.snapshot``)
 and writes, into a new directory::
@@ -29,9 +29,10 @@ import hashlib
 import json
 import math
 import sys
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,8 +50,9 @@ from streaming.quality.warnings import validate_warning_config
 CONFIG_SCHEMA_VERSION = 2
 RUN_SCHEMA_VERSION = 2
 MANIFEST_V2_SCHEMA_VERSION = 2
-INJECTOR_VERSION = "injector-v3-multisource"
-INJECTOR_VERSIONS = (INJECTOR_VERSION,)
+INJECTOR_VERSION = "injector-v3-multisource"  # default when a config names no version
+INJECTOR_V4_VERSION = "injector-v4-multisource"
+INJECTOR_VERSIONS = (INJECTOR_VERSION, INJECTOR_V4_VERSION)
 
 ROW_FAULTS = (
     "duplicate_delivery",
@@ -65,6 +67,11 @@ ROW_FAULTS = (
     "integrity_mismatch",
 )
 GROUP_SCENARIOS = ("missing_interval", "correction_to_null")
+WARNING_SCENARIOS = ("spike", "flatline")
+SCENARIOS_BY_VERSION = {
+    INJECTOR_VERSION: GROUP_SCENARIOS,
+    INJECTOR_V4_VERSION: GROUP_SCENARIOS + WARNING_SCENARIOS,
+}
 PROFILES = ("control", "single-fault", "mixed")
 # Selected-input presets for the mixed profile; not real-world noise estimates.
 PRESET_FRACTIONS = {"mixed-5": 0.05, "mixed-15": 0.15, "mixed-30": 0.30}
@@ -76,7 +83,8 @@ MANIFEST_FILE = "manifest.json"
 EVALUATOR_DIR = "evaluator"
 
 _OFFSET = timezone(timedelta(hours=7))
-_LAG = timedelta(hours=1)
+_HOUR = timedelta(hours=1)
+_LAG = _HOUR
 _PM25_UNITS = frozenset({"ug/m3", "µg/m³", "μg/m³"})
 # Injector-owned copy of the canonical weather units, written independently of
 # the rules so a rules bug cannot silently define its own expected answer.
@@ -106,6 +114,17 @@ _WEATHER_IMPOSSIBLE = {
     "wind_direction_10m": lambda x: 400,
     "precipitation": lambda x: -abs(x) - 1,
 }
+# (low, high) boundary proposals for bounded canonical weather variables.
+_WEATHER_BOUNDS: dict[str, tuple[float | None, float | None]] = {
+    "temperature_2m": (-273.15, None),
+    "relative_humidity_2m": (0.0, 100.0),
+    "surface_pressure": (1e-6, None),
+    "wind_speed_10m": (0.0, None),
+    "wind_direction_10m": (0.0, 359.0),
+    "precipitation": (0.0, None),
+}
+_PM25_BOUNDS: tuple[float | None, float | None] = (0.0, None)
+_SPIKE_EPS = 1e-6
 
 
 @dataclass(frozen=True)
@@ -148,8 +167,10 @@ def _expected(
     variable: str | None = None,
     value_preserved: bool = False,
     destructive: bool = False,
+    usable_preserved: bool | None = None,
+    expected_warning: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    result: dict[str, Any] = {
         "disposition": disposition,
         "reason": reason,
         "added_quality_flags": sorted(flags),
@@ -158,6 +179,11 @@ def _expected(
         "value_preserved": value_preserved,
         "destructive": destructive,
     }
+    if usable_preserved is not None:
+        result["usable_preserved"] = usable_preserved
+    if expected_warning is not None:
+        result["expected_warning"] = expected_warning
+    return result
 
 
 def _is_number(value: object) -> bool:
@@ -337,7 +363,8 @@ def validate_config(config: Mapping[str, Any]) -> dict[str, Any]:
     seed = experiment.get("seed")
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
-    if experiment.get("injector_version", INJECTOR_VERSION) not in INJECTOR_VERSIONS:
+    injector_version = experiment.get("injector_version", INJECTOR_VERSION)
+    if injector_version not in INJECTOR_VERSIONS:
         raise ValueError(f"injector_version must be one of {INJECTOR_VERSIONS}")
     profile = experiment.get("profile")
     if profile in PRESET_FRACTIONS:
@@ -354,9 +381,12 @@ def validate_config(config: Mapping[str, Any]) -> dict[str, Any]:
     if unknown or len(set(faults)) != len(faults):
         raise ValueError("fault_types must be unique known faults: " + ", ".join(unknown))
     scenarios = list(experiment.get("group_scenarios") or [])
-    unknown = sorted(set(map(str, scenarios)) - set(GROUP_SCENARIOS))
+    allowed_scenarios = SCENARIOS_BY_VERSION[injector_version]
+    unknown = sorted(set(map(str, scenarios)) - set(allowed_scenarios))
     if unknown or len(set(scenarios)) != len(scenarios):
-        raise ValueError("group_scenarios must be unique known names: " + ", ".join(unknown))
+        raise ValueError(
+            f"group_scenarios for {injector_version} must be unique known names: " + ", ".join(unknown)
+        )
     domains = list(experiment.get("domains") or DOMAINS)
     if not domains or set(domains) - set(DOMAINS) or len(set(domains)) != len(domains):
         raise ValueError(f"domains must be a nonempty subset of {DOMAINS}")
@@ -370,7 +400,7 @@ def validate_config(config: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("mixed profiles require at least two fault types")
     return {
         "rule_version": config["rule_version"],
-        "injector_version": INJECTOR_VERSION,
+        "injector_version": injector_version,
         "seed": seed,
         "profile": profile,
         "fraction": fraction,
@@ -442,8 +472,247 @@ def _correction(record: _Record) -> tuple[bytes, dict[str, Any], dict[str, Any]]
             _expected(flags=flags, destructive=True))
 
 
+@dataclass(frozen=True)
+class _SeriesPoint:
+    group_key: tuple[str, ...]
+    record: _Record
+    time: datetime
+    available: datetime
+    value: float | None
+    raw_value: int | float | None
+    can_mutate: bool
+    ambiguous: bool
+
+
+@dataclass(frozen=True)
+class _WarningCandidate:
+    scenario: str
+    domain: str
+    series_key: tuple[Any, ...]
+    variable: str | None
+    target: _SeriesPoint
+    mutate: tuple[tuple[tuple[str, ...], _Record, int | float], ...]
+    context_keys: frozenset[tuple[str, ...]]
+    params: dict[str, Any]
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return float(ordered[middle])
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def _robust_scale(history: list[float], min_scale: float) -> tuple[float, float]:
+    median = _median(history)
+    mad = _median([abs(v - median) for v in history])
+    return median, max(1.4826 * mad, float(min_scale))
+
+
+def _valid_canonical(domain: str, variable: str | None, value: float) -> bool:
+    if not math.isfinite(value):
+        return False
+    if domain == "pm25":
+        return value >= 0.0
+    if variable == "surface_pressure":
+        return value > 0.0
+    if variable == "wind_direction_10m":
+        return 0.0 <= value < 360.0
+    low, high = _WEATHER_BOUNDS[variable]  # type: ignore[index]
+    return (low is None or value >= low) and (high is None or value <= high)
+
+
+def _spike_value(
+    domain: str, variable: str | None, original: float, median: float, scale: float, threshold: float,
+) -> float | None:
+    bounds = _PM25_BOUNDS if domain == "pm25" else _WEATHER_BOUNDS[variable]  # type: ignore[index]
+    step = scale * (threshold + 1.0)
+    proposals = [median + step, median - step]
+    if bounds[1] is not None:
+        proposals.append(bounds[1])
+    if bounds[0] is not None:
+        proposals.append(bounds[0])
+    for raw in proposals:
+        for candidate in (round(float(raw), 6), float(raw)):
+            if (
+                _valid_canonical(domain, variable, candidate)
+                and candidate != original
+                and abs(candidate - median) / scale > threshold + _SPIKE_EPS
+            ):
+                return candidate
+    return None
+
+
+def _has_unique_winner_timestamp(record: _Record, group: list[_Record]) -> bool:
+    if len(group) <= 1:
+        return True
+    field = "collected_at" if record.domain == "pm25" else "available_at"
+    winner_ts = utc_time(record.envelope[field], field)
+    return all(
+        utc_time(other.envelope[field], field) < winner_ts
+        for other in group if other.number != record.number
+    )
+
+
+def _set_series_value(record: _Record, variable: str | None, value: int | float) -> bytes:
+    env = json.loads(record.raw)
+    if record.domain == "pm25":
+        env["value"] = value
+        return _bytes(_refresh_pm25(env))
+    env["values"][variable] = value
+    return _bytes(_refresh_weather(env))
+
+
+def _extract_series(
+    groups: Mapping[tuple[str, ...], list[_Record]], keys: list[tuple[str, ...]],
+) -> dict[tuple[Any, ...], list[_SeriesPoint]]:
+    series: dict[tuple[Any, ...], list[_SeriesPoint]] = defaultdict(list)
+    for key in keys:
+        group = groups[key]
+        rec = _current(group)
+        env = rec.envelope
+        unique_ts = _has_unique_winner_timestamp(rec, group)
+        if rec.domain == "pm25":
+            if env.get("pollutant") != "pm25" or env.get("source_flags"):
+                continue
+            start = utc_time(env["period_start"], "period_start")
+            end = utc_time(env["period_end"], "period_end")
+            if end - start != _HOUR or (start.minute, start.second, start.microsecond) != (0, 0, 0):
+                continue
+            raw_val, unit = env.get("value"), env.get("unit")
+            if raw_val is None or (isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool)
+                                   and (not math.isfinite(raw_val) or raw_val < 0)):
+                continue
+            avail = utc_time(env["collected_at"], "collected_at")
+            skey = ("pm25", env["station_id"], env["sensor_id"], None)
+            if _is_number(raw_val) and unit in _PM25_UNITS:
+                series[skey].append(_SeriesPoint(key, rec, start, avail, float(raw_val), raw_val, unique_ts, False))
+            else:
+                series[skey].append(_SeriesPoint(key, rec, start, avail, None, None, False, True))
+        else:
+            valid = utc_time(env["valid_time"], "valid_time")
+            avail = utc_time(env["available_at"], "available_at")
+            if (valid.minute, valid.second, valid.microsecond) != (0, 0, 0):
+                continue
+            values, units = env["values"], env["units"]
+            for name, canonical_unit in sorted(_WEATHER_CANONICAL.items()):
+                if name not in values or values[name] is None:
+                    continue
+                raw_val, unit = values[name], units.get(name)
+                skey = ("weather", env["location_id"], env["model"], name)
+                if unit == canonical_unit and _is_number(raw_val):
+                    numeric = float(raw_val)
+                    if name == "wind_direction_10m" and numeric == 360.0:
+                        series[skey].append(_SeriesPoint(key, rec, valid, avail, 0.0, raw_val, False, False))
+                    elif _valid_canonical("weather", name, numeric):
+                        series[skey].append(_SeriesPoint(key, rec, valid, avail, numeric, raw_val, unique_ts, False))
+                else:
+                    series[skey].append(_SeriesPoint(key, rec, valid, avail, None, None, False, True))
+    for points in series.values():
+        points.sort(key=lambda p: (p.time, p.available))
+    return series
+
+
+def _warning_candidates(
+    series: Mapping[tuple[Any, ...], list[_SeriesPoint]],
+    scenario: str,
+    domain: str,
+    wcfg: Mapping[str, Any],
+) -> list[_WarningCandidate]:
+    window = wcfg["window"]
+    min_history = wcfg["min_history"]
+    lookback = timedelta(hours=wcfg["max_lookback_hours"])
+    threshold = wcfg["spike_threshold"]
+    min_scale = wcfg["min_scale"]
+    flat_len = wcfg["flatline_length"]
+    flat_tol = wcfg["flatline_tolerance"]
+    exempt = set(wcfg["flatline_exempt_variables"])
+    if scenario == "flatline" and (window < flat_len - 1 or flat_len - 1 > wcfg["max_lookback_hours"]):
+        return []
+    candidates: list[_WarningCandidate] = []
+    for skey in sorted(series, key=lambda k: tuple("" if part is None else part for part in k)):
+        if skey[0] != domain:
+            continue
+        variable = skey[3]
+        if scenario == "flatline" and variable in exempt:
+            continue
+        points = series[skey]
+        for idx, target in enumerate(points):
+            if target.ambiguous or target.value is None or target.raw_value is None:
+                continue
+            in_lookback = [
+                q for q in points[:idx]
+                if q.time < target.time and q.available <= target.available and target.time - q.time <= lookback
+            ]
+            if any(q.ambiguous for q in in_lookback):
+                continue
+            prior = in_lookback[-window:]
+            if len(prior) < min_history:
+                continue
+            if scenario == "spike":
+                if not target.can_mutate:
+                    continue
+                history = [q.value for q in prior if q.value is not None]
+                median, scale = _robust_scale(history, min_scale)
+                if abs(target.value - median) / scale > threshold:
+                    continue  # already a spike in the baseline
+                new_value = _spike_value(domain, variable, target.value, median, scale, threshold)
+                if new_value is None:
+                    continue
+                candidates.append(_WarningCandidate(
+                    scenario="spike", domain=domain, series_key=skey, variable=variable, target=target,
+                    mutate=((target.group_key, target.record, new_value),),
+                    context_keys=frozenset(q.group_key for q in prior),
+                    params={
+                        **({"variable": variable} if variable is not None else {}),
+                        "original_value": target.raw_value,
+                        "spike_value": new_value,
+                        "prior_median": median,
+                        "prior_scale": scale,
+                        "prior_count": len(prior),
+                    },
+                ))
+            else:
+                if len(prior) < flat_len - 1:
+                    continue
+                run = prior[-(flat_len - 1):] + [target]
+                if any(
+                    later.time - earlier.time != _HOUR
+                    for earlier, later in zip(run, run[1:])
+                ):
+                    continue
+                anchor_pt = run[0]
+                if not anchor_pt.can_mutate or anchor_pt.value is None or anchor_pt.raw_value is None:
+                    continue
+                anchor = anchor_pt.raw_value
+                anchor_val = anchor_pt.value
+                if all(q.value is not None and abs(q.value - anchor_val) <= flat_tol for q in run[1:]):
+                    continue  # already flat in the baseline
+                to_mutate = [q for q in run[1:] if q.value != anchor_val]
+                if not to_mutate or any(not q.can_mutate for q in to_mutate):
+                    continue
+                mutate_set = {q.group_key for q in to_mutate}
+                post_history = [anchor_val if q.group_key in mutate_set else float(q.value) for q in prior]  # type: ignore[arg-type]
+                median, scale = _robust_scale(post_history, min_scale)
+                if abs(anchor_val - median) / scale > threshold:
+                    continue  # spike precedence would override the flatline status
+                candidates.append(_WarningCandidate(
+                    scenario="flatline", domain=domain, series_key=skey, variable=variable, target=target,
+                    mutate=tuple((q.group_key, q.record, anchor) for q in to_mutate),
+                    context_keys=frozenset(q.group_key for q in prior if q.group_key not in mutate_set),
+                    params={
+                        **({"variable": variable} if variable is not None else {}),
+                        "anchor_value": anchor,
+                        "flatline_length": flat_len,
+                        "mutated_count": len(to_mutate),
+                    },
+                ))
+    return candidates
+
+
 def _plan_groups(records: list[_Record], settings: dict[str, Any]):
-    """Return omitted groups, corrected groups and the reserved record numbers."""
+    """Return omitted groups, corrected groups, warning candidates, their mutations and reserved record numbers."""
     groups: dict[tuple[str, ...], list[_Record]] = {}
     for record in records:
         if record.domain in settings["domains"]:
@@ -452,7 +721,9 @@ def _plan_groups(records: list[_Record], settings: dict[str, Any]):
     corrected: dict[tuple[str, ...], _Record] = {}
     seed = settings["seed"]
     available = sorted(groups)
-    for scenario in settings["scenarios"]:
+    destructive = [s for s in settings["scenarios"] if s in GROUP_SCENARIOS]
+    advisory = [s for s in settings["scenarios"] if s in WARNING_SCENARIOS]
+    for scenario in destructive:
         for domain in settings["domains"]:
             pool = [k for k in available if k[0] == domain and k not in omitted and k not in corrected]
             if scenario == "correction_to_null":
@@ -463,8 +734,57 @@ def _plan_groups(records: list[_Record], settings: dict[str, Any]):
                     omitted[key] = groups[key]
                 else:
                     corrected[key] = _current(groups[key])
-    reserved = {r.number for key in list(omitted) + list(corrected) for r in groups[key]}
-    return omitted, corrected, reserved
+    mutated_keys: set[tuple[str, ...]] = set(omitted) | set(corrected)
+    protected_keys: set[tuple[str, ...]] = set(mutated_keys)
+    selected_warnings: list[_WarningCandidate] = []
+    warning_mutations: dict[int, tuple[str, _Mutation]] = {}
+    if advisory:
+        surviving = [k for k in available if k not in mutated_keys]
+        series = _extract_series(groups, surviving)
+        for scenario in advisory:
+            for domain in settings["domains"]:
+                candidates = _warning_candidates(series, scenario, domain, settings["warnings"])
+                distinct_targets = len({c.target.group_key for c in candidates})
+                quota = math.floor(settings["group_fraction"] * distinct_targets + 0.5)
+                if quota <= 0 or not candidates:
+                    continue
+                candidates.sort(key=lambda c: (
+                    stable_score(seed, canonical_json([*c.series_key, c.target.record.number]), scenario),
+                    tuple("" if part is None else part for part in c.series_key),
+                    c.target.record.number,
+                ))
+                chosen = 0
+                for candidate in candidates:
+                    if chosen >= quota:
+                        break
+                    m_keys = frozenset(k for k, _, _ in candidate.mutate)
+                    r_keys = candidate.context_keys | (
+                        frozenset() if candidate.target.group_key in m_keys else frozenset({candidate.target.group_key})
+                    )
+                    if not m_keys.isdisjoint(protected_keys) or not r_keys.isdisjoint(mutated_keys):
+                        continue
+                    mutated_keys |= m_keys
+                    protected_keys |= m_keys | r_keys
+                    selected_warnings.append(candidate)
+                    for gkey, rec, new_val in candidate.mutate:
+                        is_target = gkey == candidate.target.group_key
+                        warning_mutations[rec.number] = (
+                            scenario,
+                            _Mutation(
+                                _set_series_value(rec, candidate.variable, new_val),
+                                {**candidate.params, "value": new_val},
+                                _expected(
+                                    variable=candidate.variable,
+                                    value_preserved=False,
+                                    destructive=False,
+                                    usable_preserved=True,
+                                    expected_warning=scenario if is_target else None,
+                                ),
+                            ),
+                        )
+                    chosen += 1
+    reserved = {r.number for key in protected_keys for r in groups[key]}
+    return omitted, corrected, selected_warnings, warning_mutations, reserved
 
 
 def _plan_rows(records: list[_Record], settings: dict[str, Any]):
@@ -502,11 +822,14 @@ def _plan_rows(records: list[_Record], settings: dict[str, Any]):
 
 
 def _comparison_id(settings: dict[str, Any], snapshot_id: str) -> str:
-    return "pc-" + digest([
+    material: list[Any] = [
         snapshot_id, settings["seed"], settings["profile"], settings["faults"],
         settings["fraction"], settings["scenarios"], settings["group_fraction"],
         settings["domains"], settings["rule_version"], settings["injector_version"],
-    ])[:16]
+    ]
+    if any(s in WARNING_SCENARIOS for s in settings["scenarios"]):
+        material.append(settings["warnings"])
+    return "pc-" + digest(material)[:16]
 
 
 # --- Build ----------------------------------------------------------------
@@ -534,7 +857,7 @@ def build_paired(snapshot_dir: Path, output_dir: Path, *, config: Mapping[str, A
         normal.append({"delivery_id": delivery_id("normal", record, "primary"),
                        "record": record, "payload": record.raw})
 
-    omitted, corrected, reserved = _plan_groups(records, settings)
+    omitted, corrected, selected_warnings, warning_mutations, reserved = _plan_groups(records, settings)
     plan, ineligible, eligible_counts = _plan_rows(
         [r for r in records if r.number not in reserved], settings)
     omitted_numbers = {r.number for rows_ in omitted.values() for r in rows_}
@@ -544,7 +867,7 @@ def build_paired(snapshot_dir: Path, output_dir: Path, *, config: Mapping[str, A
     for record in records:
         if record.number in omitted_numbers:
             continue
-        fault, mutation = plan.get(record.number, (None, None))
+        fault, mutation = warning_mutations.get(record.number) or plan.get(record.number, (None, None))
         payload = record.raw if mutation is None or mutation.payload is None else mutation.payload
         entry = {
             "delivery_id": delivery_id("noisy", record, "primary"),
@@ -660,10 +983,27 @@ def build_paired(snapshot_dir: Path, output_dir: Path, *, config: Mapping[str, A
             for index, e in enumerate(noisy)
         ],
     }
+    if settings["injector_version"] == INJECTOR_V4_VERSION:
+        manifest["warning_scenarios"] = [
+            {
+                "scenario": c.scenario,
+                "domain": c.domain,
+                "variable": c.variable,
+                "target_delivery_id": delivery_id("noisy", c.target.record, "primary"),
+                "target_record_number": c.target.record.number,
+                "mutated_delivery_ids": [
+                    delivery_id("noisy", rec, "primary") for _, rec, _ in sorted(c.mutate, key=lambda x: x[1].number)
+                ],
+                "mutated_record_numbers": sorted(rec.number for _, rec, _ in c.mutate),
+                "expected_warning": c.scenario,
+                "params": c.params,
+            }
+            for c in selected_warnings
+        ]
     (output_dir / EVALUATOR_DIR).mkdir()
     (output_dir / EVALUATOR_DIR / MANIFEST_FILE).write_bytes(
         (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode())
-    return {
+    summary: dict[str, Any] = {
         "comparison_id": comparison_id,
         "runs": runs,
         "fault_counts": fault_counts,
@@ -671,6 +1011,9 @@ def build_paired(snapshot_dir: Path, output_dir: Path, *, config: Mapping[str, A
         "corrected_groups": len(corrected),
         "ineligible_selected": len(ineligible),
     }
+    if settings["injector_version"] == INJECTOR_V4_VERSION:
+        summary["warning_scenarios"] = len(selected_warnings)
+    return summary
 
 
 def main(argv: list[str] | None = None) -> int:
