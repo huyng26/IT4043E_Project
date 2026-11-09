@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import examples from "../../../tests/fixtures/api/examples.json";
 import { HOUR } from "../format";
-import type { Forecast as Row, Meta } from "../types";
+import type { Forecast as Row, ForecastHorizonMetrics, Meta } from "../types";
 import { Forecast } from "./Forecast";
 
 const origin = "2026-03-01T12:00:00Z";
@@ -24,6 +24,13 @@ function prediction(horizon: number, fields: Partial<Row> = {}): Row {
 
 function reply<T>(data: T, meta: Partial<Meta> = {}) {
   return { data, meta: { ...examples.forecasts.response.meta, status: "ready", reason: null, ...meta } };
+}
+
+function scoring(horizon: number, fields: Partial<ForecastHorizonMetrics> = {}): ForecastHorizonMetrics {
+  return {
+    horizon_hours: horizon, common_n: 24, model_common_mae: 3.25, model_common_rmse: 4.1,
+    persistence_n: 24, persistence_mae: 5.4, persistence_rmse: 6.75, ...fields,
+  };
 }
 
 beforeEach(() => {
@@ -83,5 +90,24 @@ describe("forecast predictions", () => {
     expect(screen.getByText("Unknown")).toBeTruthy();
     expect(within(screen.getByRole("table", { name: "Forecast predictions" })).getByText("Unavailable")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "24-hour PM2.5 forecast" })).toBeNull();
+  });
+});
+
+describe("forecast model performance", () => {
+  it("shows held-out errors and compares only rows with identical sample cohorts", async () => {
+    routes[metrics] = reply({ model_id: "model-1", split: "test", horizons: [
+      scoring(2, { common_n: 12, model_common_mae: null, model_common_rmse: null, persistence_n: 18 }),
+      scoring(1),
+    ] });
+
+    render(<Forecast {...props} />);
+    const table = within(await screen.findByRole("table", { name: "Forecast errors by horizon" }));
+    const [, first, second] = table.getAllByRole("row");
+    const cells = (row: HTMLElement) => within(row).getAllByRole("cell").map((cell) => cell.textContent);
+    expect(cells(first)).toEqual(["1", "24", "3.25", "4.1", "24", "5.4", "6.75"]);
+    expect(cells(second)).toEqual(["2", "12", "–", "–", "18", "5.4", "6.75"]);
+    expect(first.querySelectorAll(".mae-track")).toHaveLength(2);
+    expect(second.querySelectorAll(".mae-track")).toHaveLength(0);
+    expect(screen.getByText(/Held-out test results across stations/)).toBeTruthy();
   });
 });
