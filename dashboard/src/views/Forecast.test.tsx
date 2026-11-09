@@ -110,4 +110,29 @@ describe("forecast model performance", () => {
     expect(second.querySelectorAll(".mae-track")).toHaveLength(0);
     expect(screen.getByText(/Held-out test results across stations/)).toBeTruthy();
   });
+
+  it("leaves forecasts available when the metrics request fails", async () => {
+    routes[metrics] = Response.json({ error: { message: "Metrics store unavailable" } }, { status: 503 });
+    render(<Forecast {...props} />);
+
+    expect(await screen.findByRole("table", { name: "Forecast predictions" })).toBeTruthy();
+    const panel = screen.getByRole("region", { name: "Model performance" });
+    expect((await within(panel).findByRole("alert")).textContent).toContain("Metrics store unavailable");
+  });
+
+  it("drops old metrics when a refreshed forecast changes serving models", async () => {
+    routes[metrics] = reply({ model_id: "model-1", split: "test", horizons: [scoring(1, { model_common_mae: 1.11 })] });
+    const { rerender } = render(<Forecast {...props} />);
+    const oldTable = await screen.findByRole("table", { name: "Forecast errors by horizon" });
+    expect(within(oldTable).getByText("1.11")).toBeTruthy();
+
+    routes[forecasts] = reply([prediction(1, { model_id: "model-2" })]);
+    routes["/api/v1/models/model-2/metrics"] = reply({ model_id: "model-2", split: "test", horizons: [
+      scoring(1, { model_common_mae: 2.22 }),
+    ] });
+    rerender(<Forecast {...props} refresh={1} />);
+    const panel = screen.getByRole("region", { name: "Model performance" });
+    expect(await within(panel).findByText("2.22")).toBeTruthy();
+    expect(within(panel).queryByText("1.11")).toBeNull();
+  });
 });
