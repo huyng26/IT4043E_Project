@@ -776,6 +776,75 @@ class WarningInjectionTests(unittest.TestCase):
         self.assertFalse(report_unusable["checks"]["faults_matched_expected"])
         self.assertFalse(report_unusable["checks"]["injected_warnings_detected"])
 
+    def test_same_timestamp_multi_revision_group_is_skipped(self):
+        rows = [
+            {"_id": f"pm-{h}", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+             "envelope": pm25_envelope(1, "a", h, 10 + h)}
+            for h in range(3)
+        ] + [
+            {"_id": "pm-3a", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+             "envelope": pm25_envelope(1, "a", 3, 20)},
+            {"_id": "pm-3b", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+             "envelope": pm25_envelope(1, "a", 3, 22)},
+            {"_id": "wx-0", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+             "envelope": weather_envelope(1, 0, weather_values(1, 0))},
+        ]
+        snap = self.export_custom("snap-tied-rev", rows)
+        for scenario in WARNING_SCENARIOS:
+            with self.subTest(scenario=scenario):
+                cfg = self.v4_config(scenarios=(scenario,), group_fraction=1.0, domains=["pm25"])
+                _, _, manifest, _, report = self.run_pair(snap, cfg, f"tied-rev-{scenario}")
+                self.assert_checks(report)
+                self.assertEqual(manifest["warning_scenarios"], [])
+
+    def test_wind_direction_360_is_not_mutated_or_used_as_flatline_anchor(self):
+        base = {k: None for k in weather_values(1, 0)}
+        pm = {"_id": "pm-0", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+              "envelope": pm25_envelope(1, "a", 0, 10)}
+
+        anchor_rows = [
+            {"_id": f"wx-{h}", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+             "envelope": weather_envelope(1, h, {**base, "wind_direction_10m": val})}
+            for h, val in enumerate((360, 10, 20, 30))
+        ] + [pm]
+        snap_anchor = self.export_custom("snap-wd-anchor", anchor_rows)
+        _, _, manifest_a, _, report_a = self.run_pair(
+            snap_anchor, self.v4_config(scenarios=("flatline",), group_fraction=1.0, domains=["weather"]), "wd-anchor",
+        )
+        self.assert_checks(report_a)
+        self.assertEqual(manifest_a["warning_scenarios"], [])
+
+        target_rows = [
+            {"_id": f"wx-{h}", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+             "envelope": weather_envelope(1, h, {**base, "wind_direction_10m": val})}
+            for h, val in enumerate((0, 0, 0, 360))
+        ] + [pm]
+        snap_target = self.export_custom("snap-wd-target", target_rows)
+        _, _, manifest_t, _, report_t = self.run_pair(
+            snap_target, self.v4_config(scenarios=("spike",), group_fraction=1.0, domains=["weather"]), "wd-target",
+        )
+        self.assert_checks(report_t)
+        self.assertEqual(manifest_t["warning_scenarios"], [])
+
+    def test_v4_cli_round_trip(self):
+        example = json.loads((ROOT / "config" / "quality-paired.example.json").read_text(encoding="utf-8"))
+        cfg_path = self.root / "v4-example-enabled.json"
+        cfg_path.write_text(json.dumps({**example, "enabled": True}), encoding="utf-8")
+        out = self.root / "v4-cli"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([
+                "build", "--config", str(cfg_path), "--snapshot", str(self.snapshot),
+                "--snapshot-id", self.snapshot_id, "--output-dir", str(out),
+            ]), 0)
+            for mode in MODE_TOPICS:
+                self.assertEqual(main(["process", "--run-dir", str(out), "--mode", mode]), 0)
+            self.assertEqual(main(["evaluate", "--run-dir", str(out)]), 0)
+        report = json.loads((out / "evaluator" / "evaluation.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["injector_version"], INJECTOR_V4_VERSION)
+        self.assert_checks(report)
+        self.assertIs(report["checks"]["injected_warnings_detected"], True)
+        self.assertGreater(report["warnings"]["injected"]["total"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
