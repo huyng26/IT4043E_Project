@@ -191,7 +191,8 @@ spec:
           imagePullPolicy: Never
           args: [python, /opt/exporter/pipeline_exporter.py]
           env:
-            - {name: SPEED_CHECKPOINT, value: /urban-air/checkpoints/speed/live/live/v1}
+            # Match the path of STREAMING_CHECKPOINT_LOCATION in spark-speed.yaml.
+            - {name: SPEED_CHECKPOINT, value: /urban-air/checkpoints/speed/live/live/v2}
           envFrom:
             - configMapRef: {name: app-config}
             - secretRef: {name: mongo-reader}
