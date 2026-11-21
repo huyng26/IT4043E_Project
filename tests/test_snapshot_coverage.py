@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 import unittest
 
-from collectors.snapshot_coverage import pm25_coverage
+from collectors.snapshot_coverage import pm25_coverage, weather_coverage
 from models import MeasurementEvent, timestamp
 
 
@@ -60,3 +60,37 @@ class PM25CoverageTests(unittest.TestCase):
         self.assertEqual(subhour["observed_sensor_hours"], 0)
         self.assertIsNone(subhour["expected_sensor_hours"])
         self.assertEqual(result.report["known_hourly_cadence"]["usable_sensor_hours"], 0)
+
+
+def vintage(valid_hour, fetched_hour, value, *, location="grid:hanoi"):
+    return {"location_id": location, "model": "gfs_seamless", "issue_time": None,
+            "valid_time": timestamp(START + valid_hour * HOUR),
+            "available_at": timestamp(START + fetched_hour * HOUR),
+            "collected_at": timestamp(START + fetched_hour * HOUR),
+            "revision_hash": f"revision-{value}", "vintage_id": f"vintage-{valid_hour}-{fetched_hour}-{value}",
+            "values": {"temperature_2m": value, "precipitation": None}}
+
+
+class WeatherCoverageTests(unittest.TestCase):
+    def test_late_vintages_never_fill_earlier_pm25_hours(self):
+        early = vintage(0, -1, 7)
+        rows = [early, early, vintage(0, 1, None), vintage(0, 2, 99),
+                vintage(1, 3, 25), vintage(2, 2, 0), vintage(5, 4, 10)]
+        mappings = {"mappings": [
+            {"station_id": STATION, "location_id": "grid:hanoi", "model": "gfs_seamless"},
+            {"station_id": "openaq:8", "location_id": "grid:silent", "model": "gfs_seamless"},
+        ]}
+        pm25 = {STATION: {START + hour * HOUR for hour in range(4)}}
+        actual, silent = weather_coverage(rows, mappings, start=START, end=START + 5 * HOUR,
+                                         usable_pm25_hours=pm25)
+        self.assertEqual(actual["observed_weather_hours"], 3)
+        self.assertEqual(actual["hours_with_retrospective_weather"], 2)
+        self.assertEqual(actual["weather_available_as_of_hour_end"], 2)
+        self.assertEqual(actual["weather_fetched_only_after_hour_end"], 1)
+        self.assertEqual(actual["nonnull_hours_by_variable_as_of_hour_end"], {
+            "precipitation": 0, "temperature_2m": 1,
+        })
+        self.assertEqual(actual["pm25_hours_with_weather_as_of_hour_end"], 2)
+        self.assertEqual(actual["pm25_hours_with_nonnull_weather_as_of_hour_end"], 1)
+        self.assertEqual(silent["observed_weather_hours"], 0)
+        self.assertEqual(silent["usable_pm25_station_hours"], 0)

@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from models import timestamp
+from models import timestamp, utc_time
 from streaming.measurements import current_measurements, parse_measurement
 from streaming.quality.coverage import (
     SUPPORTED_CADENCE_SECONDS,
@@ -96,3 +96,53 @@ def pm25_coverage(envelopes, catalog, *, start, end):
         "known_hourly_cadence": summarize_coverage(hourly_observations, expected_sensor_hours=hourly_expected),
         "sensors": rows,
     }, dict(station_hours))
+
+
+def weather_coverage(envelopes, mappings, *, start, end, usable_pm25_hours):
+    """Check which mapped weather hours were available by the end of that hour."""
+    observed = defaultdict(set)
+    retrospective = defaultdict(set)
+    variables = defaultdict(set)
+    available = defaultdict(dict)
+    for row in envelopes:
+        hour = utc_time(row["valid_time"], "valid_time")
+        if not start <= hour < hour + HOUR <= end:
+            continue
+        key = row["location_id"], row["model"]
+        observed[key].add(hour)
+        variables[key].update(row["values"])
+        available_at = utc_time(row["available_at"], "available_at")
+        if available_at > hour:
+            retrospective[key].add(hour)
+        if available_at <= hour + HOUR:
+            order = (available_at, utc_time(row["collected_at"], "collected_at"),
+                     row["revision_hash"], row["vintage_id"])
+            old = available[key].get(hour)
+            if old is None or order > old[0]:
+                available[key][hour] = (order, row["values"])
+
+    report = []
+    for mapping in mappings["mappings"]:
+        key = mapping["location_id"], mapping["model"]
+        weather = available[key]
+        nonnull_by_variable = dict.fromkeys(sorted(variables[key]), 0)
+        nonnull_hours = set()
+        for hour, (_, values) in weather.items():
+            for variable, value in values.items():
+                if value is not None:
+                    nonnull_by_variable[variable] += 1
+                    nonnull_hours.add(hour)
+        pm25 = usable_pm25_hours.get(mapping["station_id"], set())
+        report.append({
+            **mapping,
+            "observed_weather_hours": len(observed[key]),
+            "hours_with_retrospective_weather": len(retrospective[key]),
+            "weather_available_as_of_hour_end": len(weather),
+            "weather_fetched_only_after_hour_end": len(observed[key] - weather.keys()),
+            "nonnull_weather_hours_as_of_hour_end": len(nonnull_hours),
+            "nonnull_hours_by_variable_as_of_hour_end": nonnull_by_variable,
+            "usable_pm25_station_hours": len(pm25),
+            "pm25_hours_with_weather_as_of_hour_end": len(pm25 & weather.keys()),
+            "pm25_hours_with_nonnull_weather_as_of_hour_end": len(pm25 & nonnull_hours),
+        })
+    return report
