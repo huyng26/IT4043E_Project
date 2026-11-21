@@ -86,6 +86,7 @@ export function Monitoring({
         key={runId ?? scope}
         stations={catalog}
         selected={station}
+        latest={latest}
         onChoose={onChooseStation}
       />
       {readings}

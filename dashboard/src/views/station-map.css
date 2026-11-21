@@ -74,6 +74,39 @@
   font-size: 13px;
 }
 
+.station-map-notes {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.station-map-notes:empty {
+  margin-top: 0;
+}
+
+.station-map-selection {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px 24px;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background-color: var(--wash);
+  overflow-wrap: anywhere;
+}
+
+.station-map-label {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.station-map-value {
+  font-size: 18px;
+  font-weight: 650;
+}
+
 .station-pin {
   display: grid;
   place-items: center;
