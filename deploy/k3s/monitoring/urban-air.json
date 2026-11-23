@@ -763,6 +763,81 @@
      }
     }
    ]
+  },
+  {
+   "id": 17,
+   "type": "timeseries",
+   "title": "Serving readiness",
+   "description": "Ready versus desired replicas for the API and dashboard Deployments. Zero ready replicas means the Deployment is reporting that none are ready. Missing samples mean Prometheus has no Deployment data for that time.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 56,
+    "w": 24,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0,
+     "min": 0,
+     "noValue": "No data",
+     "custom": {
+      "lineWidth": 2,
+      "lineInterpolation": "stepAfter",
+      "spanNulls": false
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "B"
+      },
+      "properties": [
+       {
+        "id": "custom.lineStyle",
+        "value": {
+         "fill": "dash",
+         "dash": [6, 4]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "kube_deployment_status_replicas_ready{job=\"kube-state-metrics\",namespace=\"urban-air\",deployment=~\"api|dashboard\"}",
+     "legendFormat": "{{deployment}} ready",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "kube_deployment_spec_replicas{job=\"kube-state-metrics\",namespace=\"urban-air\",deployment=~\"api|dashboard\"}",
+     "legendFormat": "{{deployment}} desired",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
   }
  ]
 }
