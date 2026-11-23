@@ -14,6 +14,8 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from streaming.archive import DATASET_TOPICS
 from streaming.archive import parser as archive_parser
@@ -651,6 +653,21 @@ class HistoryAndMonitoringTests(unittest.TestCase):
         listed = (K3S / "kustomization.yaml").read_text()
         self.assertNotIn("monitoring", listed)
         self.assertNotIn("overlays", listed)
+
+    def test_exporter_uses_the_live_speed_checkpoint(self):
+        def container_env(deployment):
+            container = deployment["spec"]["template"]["spec"]["containers"][0]
+            return {v["name"]: v["value"] for v in container["env"] if "value" in v}
+
+        speed = container_env(self.main_workloads["spark-speed"])
+        checkpoint = urlsplit(speed["STREAMING_CHECKPOINT_LOCATION"]).path
+        workload = next(o for o in self.workload_kinds() if o["metadata"]["name"] == "pipeline-exporter")
+        self.assertEqual(container_env(workload)["SPEED_CHECKPOINT"], checkpoint)
+
+        with patch.dict(os.environ):
+            os.environ.pop("SPEED_CHECKPOINT", None)
+            exporter = load_module(MONITORING / "pipeline_exporter.py", "pipeline_exporter_defaults")
+        self.assertEqual(exporter.SPEED_CHECKPOINT, checkpoint)
 
     def test_monitoring_images_are_pinned_by_digest_and_workloads_are_bounded(self):
         for workload in self.workload_kinds():
