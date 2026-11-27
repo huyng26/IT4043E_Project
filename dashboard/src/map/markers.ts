@@ -11,20 +11,58 @@ interface PlaceMarker {
 
 function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
   const station = place.stations[0];
-  const title = stationName(station);
+  const multiple = place.stations.length > 1;
+  const title = multiple ? `${place.stations.length} stations at this location` : stationName(station);
+  const size = multiple ? 34 : 26;
+
+  const badge = document.createElement("span");
+  badge.setAttribute("aria-hidden", "true");
+  if (multiple) badge.textContent = String(place.stations.length);
+
   const pin = marker([place.latitude, place.longitude], {
     title,
     alt: title,
     keyboard: true,
     icon: divIcon({
-      className: "station-pin",
-      iconSize: [26, 26],
-      iconAnchor: [13, 13],
+      html: badge,
+      className: multiple ? "station-pin station-pin-group" : "station-pin",
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2],
     }),
   });
-  pin.on("add", () => pin.getElement()?.setAttribute("aria-label", title));
-  pin.on("click", () => onChoose(station.station_id));
+  pin.on("add", () => {
+    const icon = pin.getElement();
+    icon?.setAttribute("aria-label", title);
+    if (multiple) icon?.setAttribute("aria-haspopup", "true");
+  });
+  if (multiple) {
+    pin.bindPopup(stationChoices(place, (id) => {
+      onChoose(id);
+      pin.closePopup();
+      pin.getElement()?.focus({ preventScroll: true });
+    }), { maxHeight: 240, maxWidth: 260 });
+    pin.on("popupopen", () => pin.getPopup()?.getElement()?.querySelector("button")?.focus());
+  } else {
+    pin.on("click", () => onChoose(station.station_id));
+  }
+
   return pin;
+}
+
+function stationChoices(place: StationPlace, onChoose: ChooseStation): HTMLElement {
+  const list = document.createElement("ul");
+  list.className = "station-map-choices";
+  list.setAttribute("aria-label", "Stations at this location");
+  for (const station of place.stations) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = stationName(station);
+    button.addEventListener("click", () => onChoose(station.station_id));
+    item.append(button);
+    list.append(item);
+  }
+  return list;
 }
 
 export function useStationMarkers(
@@ -55,7 +93,9 @@ export function useStationMarkers(
       entry.marker.setZIndexOffset(selected ? 1000 : 0);
       const icon = entry.marker.getElement();
       icon?.classList.toggle("is-selected", selected);
-      icon?.setAttribute("aria-pressed", String(selected));
+      if (entry.place.stations.length === 1) {
+        icon?.setAttribute("aria-pressed", String(selected));
+      }
     }
   }, [map, places, activeStationId]);
 }
