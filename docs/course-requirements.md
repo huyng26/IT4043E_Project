@@ -28,7 +28,7 @@ Last reviewed against `main` at `ec3098c` (P3.2 infra, P4 speed, P4.6 demos, P7 
 | Technology stack | Partial | P3.2: execute Azure scripts, build images, run K3s with real HDFS and 2-node Spark executors |
 | Spark skills (18 items) | 18 code written (all pending VM/cluster evidence) | Run Spark tests on Node A and execute all jobs on real/benchmark data to save plans and metrics |
 | Report: problem, architecture, implementation | Partial | 4V suitability drafted in [report-draft.md](report-draft.md); collect real monitoring evidence |
-| Report: Lessons Learned | Gap | Write lessons across the 11 categories as cluster runs produce numbers |
+| Report: Lessons Learned | Partial | All 11 categories drafted in [report-draft.md](report-draft.md#2-lessons-learned-11-categories--draft); replace `[Pending cluster run]` markers as cluster runs produce numbers |
 
 The biggest risk is deployment: until P3.2 runs, everything has only run in CI or locally on Docker Compose, and the guidelines say "Docker alone is not encouraged".
 
@@ -110,7 +110,7 @@ pollution transport.
 | | Environment-specific configuration | `config/`, `.env.example`, `deploy/azure/config.env.example`, `deploy/k3s/config/`, `deploy/k3s/overlays/single-node/`, `deploy/k3s/secrets/*.env.example` | Done |
 | | Deployment strategy | [Deployment and operations](deployment.md) | Partial; scripts and runbook written, never run (P3.2) |
 | | Monitoring setup | Chosen: metrics-server + Spark UI/History Server + `check-health.sh` and `collect-evidence.sh`; optional Prometheus/Grafana in `deploy/k3s/monitoring/` ([monitoring setup](deployment.md#monitoring-setup-what-exists)) | Partial; code written, cluster evidence pending |
-| 4. Lessons learned | Lessons in the template below, across the 11 categories | Nothing written | Gap |
+| 4. Lessons learned | Lessons in the template below, across the 11 categories | Drafted in [report-draft.md](report-draft.md#2-lessons-learned-11-categories--draft) | Partial (draft; add cluster metrics after P1/P3.2–P9) |
 
 **Monitoring.** Choose something that fits the two-node budget, for example: K3s
 metrics-server (`kubectl top`), Spark UI and event logs, Kafka consumer lag from

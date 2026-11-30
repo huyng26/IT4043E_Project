@@ -20,7 +20,7 @@ Start and plan:
 | --- | --- |
 | [Current state](current-state.md) | What exists today and its limitations |
 | [Course requirements](course-requirements.md) | Course guidelines, coverage status, report and Lessons Learned plan |
-| [Report draft](report-draft.md) | Draft big-data 4V suitability analysis and report sections (`[Pending cluster run]` markers until P1/P3.2–P9 finish) |
+| [Report draft](report-draft.md) | Draft big-data 4V suitability analysis and 11-category Lessons Learned (`[Pending cluster run]` markers until P1/P3.2–P9 finish) |
 | [Architecture and system design](architecture.md) | Scope, decisions, invariants, components, data flow and isolation |
 | [Use cases](use-cases.md) | User workflows, failure behavior and demo order |
 | [Phase plan](implementation-plan.md) | P0–P9 tasks, dependencies and acceptance |
