@@ -1,72 +1,93 @@
 # Architecture diagrams
 
-The [updated architecture](../architecture.md#target-data-flow) and
-[dirty-data flow](../data-quality.md#architecture-change) include the proposed
-isolated fault-injection branch, shared quality rules and quarantine/reporting.
-The static Excalidraw/PNG/SVG drawings below predate that proposal and do not show
-those additions. Use the linked Mermaid views for the revised target flow.
+The canonical target architecture is the Mermaid view in
+[architecture](../architecture.md). The editable Mermaid files here mirror its
+system view and add data/deployment views. Renderers supporting Mermaid can show
+the fenced diagrams directly; no image-generation tool is required.
 
-Two focused views describe the Urban Air Quality design: the services that move and process data, and the data identities and storage lifecycle. Field definitions, schedules, sizing and recovery policies stay in the linked documentation.
-
-Read the [design rationale](design-rationale.md) for the reasons behind the architecture, its tradeoffs, and the diagrams' shapes and visual conventions.
-
-Start with the [worked examples](worked-examples.md) to follow a reading from
-provider response through Kafka and Spark into MongoDB, including duplicates,
-corrections, invalid input, weather vintages and the planned dashboard path.
-The walkthrough also includes a runnable local example with expected results.
-
-| View | Editable drawing | Report images |
+| Current target view | Editable source | Owning contract |
 | --- | --- | --- |
-| System architecture | [Excalidraw](system-architecture.excalidraw) | [PNG](system-architecture.png) · [SVG](system-architecture.svg) |
-| Data architecture | [Excalidraw](data-architecture.excalidraw) | [PNG](data-architecture.png) · [SVG](data-architecture.svg) |
-| Deployment architecture | [Excalidraw](deployment-architecture.excalidraw) | [PNG](deployment-architecture.png) · [SVG](deployment-architecture.svg) |
+| System and experiment flow | [system-architecture.mmd](system-architecture.mmd) | [Architecture](../architecture.md) |
+| Data lifecycle | [data-architecture.mmd](data-architecture.mmd) | [Data contracts](../data-contracts.md), [batch/serving](../batch-serving.md) |
+| Two-node Kubernetes deployment | [deployment-architecture.mmd](deployment-architecture.mmd) | [Deployment](../deployment.md) |
 
-[overall-architecture.excalidraw](overall-architecture.excalidraw) combines the three views in named frames. The deployment view is unchanged by the system/data redraw.
+Read [worked examples](worked-examples.md) for concrete records and
+[design rationale](design-rationale.md) for tradeoffs. Diagrams describe the target,
+not which services currently exist or are healthy.
 
-## System architecture
+## Data lifecycle
 
-![System architecture](system-architecture.png)
+```mermaid
+flowchart LR
+  Capture[Captured source responses] --> Outbox[Durable collector outbox]
+  Outbox --> Kafka[Live or experiment Kafka]
+  Kafka --> Raw[Immutable raw archive]
+  Raw --> Cutoff[Committed cutoff and frozen context]
+  Kafka --> Decisions[Versioned decisions and receipts]
+  Decisions --> Revisions[Observation revisions and weather vintages]
+  Revisions --> Current[Current facts and dependency journal]
+  Current --> Speed[Complete speed products with invalidations]
+  Cutoff --> Batch[Immutable batch generation]
+  Batch --> Pointer[Validated active-generation pointer]
+  Speed --> Resolve[Version-fenced per-key reads]
+  Pointer --> Resolve
+  Batch --> Features[Availability-aware features]
+  Features --> Model[Versioned model and predictions]
+```
 
-Read left to right. Independent collectors capture provider responses and stage envelopes in a durable outbox in the collector control database, then publish to Kafka. Publication is marked complete after the Kafka acknowledgement; repeat delivery remains possible. Spark consumes Kafka and writes source facts to the separate serving database.
+## Kubernetes placement
 
-Kafka feeds independent **speed** processing and **raw archival**. Bounded Spark batch and analytics jobs read/write HDFS and publish corrected history, MLlib forecasts and GraphFrames results. The bidirectional HDFS link represents reads and writes; these jobs need not run together.
+```mermaid
+flowchart TB
+  Operator[Restricted operator access] --> A
+  subgraph A[Node A: K3s server - 4 vCPU / 16 GiB]
+    CP[Control plane]
+    K[Kafka]
+    NN[HDFS NameNode]
+    D1[DataNode A]
+    E1[Spark executor A]
+  end
+  subgraph B[Node B: K3s agent - 4 vCPU / 16 GiB]
+    M[MongoDB]
+    D2[DataNode B]
+    E2[Spark executor B]
+  end
+  NN --> D1
+  NN --> D2
+  K --> E1
+  K --> E2
+  E1 --> M
+  E2 --> M
+  Apps[Collector / Spark driver / archiver / API / UI] --> A
+  Apps --> B
+  Jobs[On-demand batch and ML share executor capacity] --> A
+  Jobs --> B
+```
 
-The MongoDB boxes group storage responsibilities. The current implementation separates collector control and serving into two logical databases, which can share a server. Planned FastAPI selects batch results only when a published generation covers that key's latest processed input; otherwise it uses speed results. It also reads catalog/weather facts, an ancillary link omitted for clarity. API/dashboard arrows show result flow.
+Placement of lightweight applications is decided by the tested resource envelope.
+The diagram does not mean every heavy application runs concurrently. Persistent
+volumes are node-bound; two DataNodes and replication 2 do not make all services HA.
 
-## Data architecture
+## Historical assets
 
-![Data architecture](data-architecture.png)
+The existing files below predate the new design and are retained as historical
+working material. Do not use them as the current design in a report.
 
-The upper view shows selected MongoDB references and projections:
+| Historical view | Assets |
+| --- | --- |
+| System | [Excalidraw](system-architecture.excalidraw), [SVG](system-architecture.svg), [PNG](system-architecture.png) |
+| Data | [Excalidraw](data-architecture.excalidraw), [SVG](data-architecture.svg), [PNG](data-architecture.png) |
+| Deployment | [Excalidraw](deployment-architecture.excalidraw), [SVG](deployment-architecture.svg), [PNG](deployment-architecture.png) |
+| Combined | [Excalidraw](overall-architecture.excalidraw) |
 
-- **Catalog:** stations optionally reference a source locality in `cities` and have many sensors. `parameters` supplies sensor metadata.
-- **Observations:** sensors have many interval observations. `measurement_revisions` retains distinct content; `measurements` selects one current revision per event; `latest_measurements` projects the latest detailed period per sensor. `source_latest` is an independent instant snapshot without a reporting interval.
-- **Weather:** `station_weather` references a station and a reusable `weather_locations` coordinate key. Locations have many fetch vintages. Forecast features must use vintages available by their forecast origin. The station-to-mapping reference is expressed by its key instead of a line across the observation chain.
+In particular, older drawings may show kind, three DataNodes, mandatory graph work
+or an incomplete noise branch. The current design uses two-node K3s, replication 2,
+paired both-domain experiments and optional graph work.
 
-The lower view shows storage lifecycle. Green represents speed projections. Archival preserves every Kafka record, including invalid input and broker coordinates, before producing curated datasets. `raw_responses` and `collector_outbox` are separate collections. Planned serving collections are `speed_hourly_views`, `batch_hourly_views`, `predictions` and `graph_results`; final derived schemas remain pending.
+## Maintenance
 
-## Status and contracts
-
-Solid application outlines indicate implemented components/source collections; dashed outlines indicate planned components/datasets. External providers also use solid outlines. This describes implementation status, not deployment health. Collection covers all OpenAQ locations and parameters; initial aggregation supports stationary, UTC-aligned hourly PM2.5 observations.
-
-The drawings predate the implemented Kafka → Spark → MongoDB fact-projection
-path and the split into collector/serving databases. Their Spark outline and
-storage grouping therefore need to be read with this update: Spark source-fact
-projection is implemented; Spark hourly views, HDFS archival, batch/analytics,
-FastAPI, React and Kubernetes remain planned. Hourly rules run in the local replay.
-See the [worked examples](worked-examples.md) for the current ownership and flow.
-
-Cylinders represent persistent storage, queue profiles represent Kafka transport, stacked documents represent retained versions or datasets, and the browser frame represents React. These shapes are schematic; their layers do not indicate replication or partition counts.
-
-Corrections replace earlier contributions, including invalidating corrections; repeated deliveries add none. Batch publication requires a committed archive cutoff and successful validation. Failure retains the previous published generation. Full definitions remain in:
-
-- [System design](../system-design.md): Lambda selection, processing, analytics and deployment.
-- [Data contracts](../data-contracts.md): identities, revisions, quality, transport/archive and serving rules.
-- [MongoDB schema](../mongodb-schema.md): exact collections, fields, indexes and bounded reads.
-- [Collector operations](../collectors.md): jobs, budgets, recovery and outbox publication.
-
-## Editing
-
-Drag a `.excalidraw` file into Excalidraw. Cards group native shapes and text; ungroup to edit their parts. Connectors bind to endpoint shapes. Use the combined drawing to compare views, and PNG/SVG exports in reports.
-
-The system and data views were redrawn with the Excalidraw skill CLI and visually checked with its headless renderer. Previews are exports of the editable scenes.
+Edit the owner document first, then update its corresponding .mmd source. Keep
+names, scope boundaries, replication counts and implementation labels consistent.
+Export fresh report images only from the revised sources, and label them with
+design/commit version. Do not overwrite historical binaries without reviewing the
+rendered result.

@@ -1,157 +1,132 @@
-# Kafka → Spark → MongoDB
+# Streaming and raw archival
 
-The implemented serving path is:
+## Implemented live path
 
 ```text
-OpenAQ / Open-Meteo → collectors → Kafka → Spark Structured Streaming → serving MongoDB
+OpenAQ / Open-Meteo → collector outbox → Kafka → Spark → serving MongoDB
 ```
 
-The [dirty-data design](data-quality.md) proposes a separate controlled replay
-branch and more explicit quality stages. It is not implemented. Existing startup
-commands continue to consume the four live topics below; they do not inject faults.
+`streaming.spark` subscribes to four live topics:
 
-## Ownership
-
-`MONGO_COLLECTOR_DATABASE` defaults to `urban_air_quality_collector`. It contains
-raw-response recovery journals, outbox acknowledgements, request budgets, leased
-jobs, query checkpoints, `collector_latest` change-detection state and the catalog/
-coordinate cache required to schedule requests. No measurements or weather facts
-are projected by the collector. This control database is not an API data source.
-
-`MONGO_DATABASE` defaults to `urban_air_quality`. Spark owns serving writes:
-measurement revisions/current/latest, source latest snapshots, weather vintages,
-station/sensor/locality metadata and station/weather mappings. The two database
-names must differ. Collector CLI `cities` and `history` read the serving database;
-`status`, discovery and backfill use collector control state.
-
-Collectors emit structurally validated envelopes and preserve provider data.
-Spark performs PM2.5 normalization/quality decisions and guarded revision writes;
-it derives weather missing-value flags. Local JSONL replay remains the reference
-for hourly rules; Spark hourly aggregates and coverage views are not implemented yet.
-
-## Topics and execution
-
-| Topic | Spark projection |
+| Topic | Projection |
 | --- | --- |
-| `air_quality_raw` | `measurement_revisions`, `measurements`, `latest_measurements` |
-| `weather_raw` | `weather_vintages` |
-| `air_quality_latest` | `source_latest`; no invented reporting period |
-| `source_catalog` | Parameter/station/sensor/locality and weather mapping metadata |
+| `air_quality_raw` | Revisions, current measurements, latest detailed measurements |
+| `weather_raw` | Weather vintages |
+| `air_quality_latest` | Source latest snapshots |
+| `source_catalog` | Catalog and station-weather mappings |
 
-`streaming.spark` uses Spark 3.5.8 Structured Streaming and the matching Kafka
-connector. Its default micro-batch interval is 30 seconds, with a 10,000-offset
-input limit. `foreachBatch` runs validation and writes on executor partitions;
-records are not collected into the driver. Only per-partition offset summaries
-are collected after writes succeed. They are recorded in `control/stream:kafka-mongo`.
+`streaming.processing` validates envelopes/identities, prepares source facts and
+preserves malformed records with raw bytes in `stream_rejections`.
 
-Each executor partition owns and closes one MongoDB client. Existing deterministic
-observation/revision/vintage keys make fact writes repeatable. Current revisions
-reject stale input, including corrections to null/negative values. Malformed or
-collector-rejected records are retained in `stream_rejections`, keyed by Kafka
-topic/partition/offset, with original bytes, timestamp, key and error.
+Spark 3.5.8 uses `foreachBatch` and executor-partition MongoDB writes. Each
+partition owns a client. Only bounded offset summaries are collected to the
+driver after writes succeed. Defaults are a 30-second trigger and 10,000 offsets
+per trigger. Completed batch offsets are recorded in serving control state.
 
-A database failure, including a failure to store a rejection, fails the batch.
-Spark commits progress only after the callback succeeds, then retries from its
-durable checkpoint after a restart. Completion markers do not skip input on retry.
-This is at-least-once execution with idempotent fact projections, not a transaction
-across Kafka and MongoDB. Run one writer per serving database/checkpoint; catalog
-metadata currently follows Kafka delivery order rather than revisioned batch serving.
-See the official [Kafka integration guide](https://spark.apache.org/docs/3.5.8/structured-streaming-kafka-integration.html)
-and [foreachBatch behavior](https://spark.apache.org/docs/3.5.8/structured-streaming-programming-guide.html#using-foreach-and-foreachbatch).
+Write/rejection-storage failures fail the batch. Spark retries using the durable
+checkpoint. Deterministic identities and guarded revisions prevent duplicate
+logical facts and stale updates. This is at-least-once execution, not a transaction
+spanning Kafka/MongoDB. Existing catalog writes still need versioned dependency
+handling for the target Lambda serving protocol.
 
-## Docker
+## Existing development commands
 
 ```sh
-if [ ! -f .env ]; then cp .env.example .env; fi
-# Put OPENAQ_API_KEY in .env before starting the crawler.
 docker compose --profile pipeline up -d --build --wait
 docker compose logs -f crawler spark
 ```
 
-The `collectors` profile also starts Spark. `Dockerfile.spark` supplies Java 17,
-PySpark and a cached Kafka connector. Spark uses local two-thread execution for
-development, with a named checkpoint volume. This is not the planned Kubernetes
-deployment with two executor processes. Host and container runs must use separate
-checkpoint locations and must not write concurrently to the same serving database.
+Set `.env` credentials first; see [collectors](collectors.md). Compose uses
+`local[2]`, Java 17 and a named checkpoint volume, not distributed executor pods.
 
-## Host
-
-Install Java 17 and Python 3.11, then:
+For host execution with Java 17 and installed dependencies:
 
 ```sh
 .venv/bin/python -m pip install -e '.[collectors,streaming]'
 docker compose --profile kafka up -d --wait
 .venv/bin/python -m streaming.spark --checkpoint data/checkpoints/spark-mongo
-# In a second terminal:
-.venv/bin/python -m collectors run --source all --publish
 ```
 
-`--available-now` drains currently available Kafka input and exits. Normal runs
-keep processing new input. `--starting-offsets earliest` applies only to a new
-checkpoint; restarts use stored offsets. Keep the same checkpoint with its serving
-database. Kafka's seven-day retention is not a long-term archive; missing offsets
-fail visibly (`failOnDataLoss=true`). HDFS archival remains pending.
+Run the publisher separately. `--available-now` drains available input and exits.
+Starting offsets apply only to a new checkpoint; restart follows saved offsets.
+Do not run host/container writers concurrently against the same serving state or
+share a checkpoint across different queries.
 
-## Existing deployments
+`failOnDataLoss=true` exposes expired offsets. Seven-day Kafka retention is not a
+durable archive. Existing live commands do not inject noise.
 
-Stop the old crawler before switching versions. The new collector starts in a
-separate control database; it rediscovers the catalog instead of reusing serving
-facts as scheduling state. Existing serving facts are retained.
+## Implemented quality path
 
-To reprocess legacy outbox data still present in the serving database:
+`streaming.quality_spark` runs separately against `quality_replay_raw`, with an
+explicit run ID, isolated experiment database and checkpoint. It uses the shared
+PM2.5 rules and writes decisions, receipts and wrapper/conflict rejections.
 
-```sh
-.venv/bin/python -m collectors migrate
-.venv/bin/python -m collectors publish
-# Keep Spark running to drain the resulting Kafka events.
-```
+Same delivery ID/payload produces one decision; another Kafka publication adds
+receipts. Same ID/different bytes is a conflict. Malformed inner bytes produce a
+quarantine decision; invalid wrappers produce transport rejections. Other run IDs
+are skipped rather than mixed.
 
-Migration copies legacy catalog/outbox input to pending entries in the collector
-database, using stable migration IDs. It preserves original envelopes and source
-acknowledgements. Repeat it safely; publishing is bounded to 1,000 records per
-command, or use the continuous publisher. Old raw responses not yet in the legacy
-outbox must be recovered using the old deployment before switching database names.
+The CLI's topic-prefix allowance is currently broader than exact dispatcher
+support. Keep the default topic until P1 changes validation/dispatch together.
+See [quality handoff](quality-handoff.md) for runnable commands.
 
-HDFS archival, Spark hourly views, batch publication, Kubernetes, ML, API and the
-dashboard remain subsequent work; this change establishes the processing boundary.
+## Target archive query — P3
 
-## Planned quality processing and replay
+A separate query archives every live/experiment record before quality filtering.
+It preserves raw bytes, keys, headers and broker coordinates and commits verified
+contiguous ranges. Its checkpoint is independent of speed processing.
 
-Factor parsing, supported representation repairs, revision selection and quality
-decisions into a shared versioned policy used by local replay, Spark speed and
-Spark batch processing. Extend strict parsing deliberately for numeric strings;
-persist received input and repair actions. Identifiable invalidating corrections
-must replace older usable revisions. Retain existing rejected-byte storage and
-add retry-safe quality summaries and coverage with known cadence denominators.
+Do not derive archive progress from the MongoDB projection checkpoint. Crash-safe
+file/manifest publication, gap detection and checksum validation follow
+[batch/serving](batch-serving.md).
 
-A new bounded producer will read a frozen snapshot and publish labeled experiment
-wrappers to `quality_replay_raw`. A separate dispatcher/job will decode them and
-apply shared rules to an experiment-only MongoDB database, run-scoped archives
-and separate checkpoints. The wrapper carries lineage, not expected answers;
-only the evaluator reads the mutation manifest. The existing topic list and
-`prepare_record` cannot accept these wrappers without that implementation.
+Catalog/mapping history must be retained with data so batch can reproduce the
+same eligibility and joins. Snapshot export references a committed cutoff.
 
-Archive every replay record independently of speed processing, including malformed
-inner payloads. Preserve original collection and weather availability metadata;
-use separate replay/processing clocks. A delayed event must still reach current
-facts and batch reconciliation even when omitted from watermarked diagnostics.
-See the [experiment contract](data-quality.md#transport-and-lineage-contract--pending)
-for exact byte preservation, identity/hash rules and restart behavior.
+## Target speed processing — P4
 
-## Integration verification
+1. Dispatch supported source/experiment contracts with explicit isolation.
+2. Apply shared rules-v2 for PM2.5/weather.
+3. Persist decisions, source revisions/vintages and receipts idempotently.
+4. Register affected-key invalidations through a recoverable change journal.
+5. Resolve current revisions and recompute complete affected hourly keys.
+6. Publish only if dependency versions still match; persist explicit null results.
+7. Produce coverage/quality/freshness products from unique decisions/facts.
 
-Use a separate Compose project and disposable databases/checkpoints. Start only
-MongoDB/Kafka for the synthetic test; the crawler does not need to contact public APIs:
+Never increment counters per retry without an idempotency key. Rebuild counts from
+stored unique decisions or use a tested guarded contribution ledger. Normal/noisy
+runs have independent state even when their source event IDs match.
 
-```sh
-docker compose build crawler spark
-docker compose -p uaq-architecture-test --profile kafka up -d --wait mongodb kafka kafka-init
-RUN_MONGO_TESTS=1 RUN_KAFKA_TESTS=1 RUN_SPARK_TESTS=1 .venv/bin/python -m unittest discover -s tests -v
-docker compose -p uaq-architecture-test --profile pipeline down -v
-```
+Use Spark transformations, partition-local work and distributed joins/aggregates.
+Full-dataset `collect()` or conversion to local pandas is not the distributed
+implementation. Bounded run/cutoff metadata can be collected.
 
-The opt-in Spark test starts bounded Spark containers, verifies empty serving
-facts before Spark, then checks catalog/weather/snapshot writes, duplicate and
-correction behavior, invalid input bytes and a second run with the same checkpoint.
-Set `SPARK_TEST_COMPOSE_PROJECT` to change the test project name. Do not run this
-test against production Kafka topics; it publishes explicitly synthetic events.
+## Event time and late data
+
+Authoritative current facts accept late corrections. Watermarks may bound a
+diagnostic streaming window, but must not silently drop the only path that can
+invalidate an old value. Data beyond a diagnostic watermark still enters the raw
+archive, fact state and correction/rebuild path.
+
+Demonstrate append/update/complete output modes in suitable bounded diagnostic
+queries, clearly separated from authoritative MongoDB serving writes. Save query
+plans, watermark settings and dropped-late diagnostic metrics.
+
+## Resource and operational behavior
+
+Use one writer per state namespace until concurrency is explicitly designed.
+Configure backpressure by measured batch duration and lag. Record trigger duration,
+input rate, retry count, rejected/quarantined counts, source age, processing lag,
+archive lag and dirty-key backlog.
+
+Keep live monitoring and normal/noisy heavy replays schedulable within the cluster
+budget: run bounded experiment modes sequentially when needed, using the same
+saved inputs. Batch/training can drain/pause speed jobs to release executors;
+their latency reports must state the paused periods.
+
+## Acceptance
+
+P4 requires local/Spark semantic parity, duplicate/order invariance, correction
+retraction, partial weather usability and safe recovery after partial writes.
+P5 adds fixed-cutoff batch parity and read fencing. Fake-service unit tests alone
+do not satisfy real Kafka/Spark/HDFS recovery gates.

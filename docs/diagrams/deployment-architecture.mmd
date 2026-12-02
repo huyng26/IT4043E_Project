@@ -1,0 +1,24 @@
+flowchart TB
+  Operator[Restricted operator access] --> A
+  subgraph A[Node A: K3s server - 4 vCPU / 16 GiB]
+    CP[Control plane]
+    K[Kafka]
+    NN[HDFS NameNode]
+    D1[DataNode A]
+    E1[Spark executor A]
+  end
+  subgraph B[Node B: K3s agent - 4 vCPU / 16 GiB]
+    M[MongoDB]
+    D2[DataNode B]
+    E2[Spark executor B]
+  end
+  NN --> D1
+  NN --> D2
+  K --> E1
+  K --> E2
+  E1 --> M
+  E2 --> M
+  Apps[Collector / Spark driver / archiver / API / UI] --> A
+  Apps --> B
+  Jobs[On-demand batch and ML share executor capacity] --> A
+  Jobs --> B
