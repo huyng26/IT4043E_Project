@@ -1,19 +1,28 @@
-# Quality panel placeholder
+# Quality dashboard implementation handoff
 
-The React application is not implemented. This directory reserves the quality
-panel's location without adding a framework or frontend dependencies.
+**Status: placeholder.** There is no React application here yet. P6 implements the
+product after the API and serving contracts stabilize.
 
-Once the dashboard exists, build a panel using the planned
-`GET /api/v1/quality/summary` endpoint:
+Read [API/dashboard design](../../docs/api-dashboard.md),
+[data quality](../../docs/data-quality.md) and
+[phase P6](../../docs/implementation-plan.md) before coding.
 
-- Show an explicit live or controlled-experiment/run label and active rule version.
-- Display accepted/quarantined counts separately from overlapping repair, flag,
-  duplicate and superseded attributes.
-- Show known coverage, unknown completeness, source age and processing lag.
-- Show bounded received/normalized examples and quarantine reasons with lineage.
-- Compare baseline and experiment metrics from prepared evaluation reports;
-  never send expected answers to processing workers.
-- Keep suspected sensor anomalies visible as warnings, including high readings.
+Required views:
 
-See [the implementation map](../../docs/data-quality-implementation.md) for
-dependencies and build order. No API calls or fault injection run from this file.
+- Live versus experiment scope, run mode and active rule version.
+- PM2.5 and per-variable weather quality, source age and processing lag.
+- Paired normal, noisy raw where representable and noisy processed results.
+- Accepted/quarantined counts distinct from overlapping repairs/flags/warnings.
+- Known coverage, unknown expectation and visible missing intervals.
+- Bounded repair/quarantine examples with provenance.
+- Correction-to-null and provisional/batch/recomputing states.
+- Prepared evaluation metrics with null/not-assessable explanations.
+
+Never use evaluator labels as processing inputs, connect missing chart segments
+as if observed, invent AQI categories or fabricate forecasts. Use explicitly
+labeled fixtures until real endpoints exist. P6 acceptance requires actual API/UI
+workflows, not only a static mockup.
+
+The frontend implementation task must specify framework/package setup, endpoint
+fixtures, loading/error/empty states, accessibility, test commands and handoff
+evidence using the [agent workflow](../../docs/agent-workflow.md).

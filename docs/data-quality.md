@@ -1,267 +1,150 @@
-# Dirty-data processing and quality experiments
+# Data quality and controlled-noise design
 
-Status: **partly implemented locally; the rest is proposed**. The local
-PM2.5 replay and Spark source-fact projections already validate, normalize,
-resolve revisions and retain rejected records. The shared repair rules (`rules-v1`),
-wrapper/decision/manifest contracts, snapshot profiling, coverage arithmetic and the
-deterministic fault builder (`python -m streaming.quality_replay build`) exist and
-are tested without infrastructure, as do the missing-interval and
-correction-to-null group scenarios and the local evaluator
-(`python -m streaming.quality_evaluation run`). The isolated transport path is
-implemented too: publication to the `quality_replay_raw` topic, the wrapper
-dispatcher, experiment-only MongoDB collections, a separate Spark job and transport
-grading with timeliness. Flatlines and anomaly warnings, automated restart
-measurements, batch reconciliation, quality views and the full experiments below
-are not implemented, and none of the new code is wired into the live path.
-The [system design](system-design.md) remains authoritative for the whole system.
-See the [implementation map](data-quality-implementation.md) for placeholder
-locations, required changes to existing code and the build order.
+**Current:** PM2.5 local/Compose experiment with rules-v1 and injector-v1/v2.
+**Target:** paired normal/noisy PM2.5 + weather experiments, shared speed/batch
+preprocessing and measured downstream effects.
 
-## Purpose
+## Experiment protocol
 
-Make data preparation a visible, measurable part of the air-quality project:
-show what arrived, which problems were found, what could be repaired, what was
-excluded, and how the result affects hourly concentrations and forecasting.
+1. Freeze source bytes, catalog, mappings and provenance.
+2. Profile natural defects without changing the snapshot.
+3. Build normal and noisy runs from that same snapshot. Normal preserves candidate
+   payloads; noisy applies deterministic, versioned mutations.
+4. Publish separate experiment streams. Archive the actual delivered bytes.
+5. Process both modes with the same rules, separately from live data.
+6. Evaluate against private mutation metadata and the normal reference outcomes.
+7. Compare quality, coverage, aggregates and forecasting on matched keys/windows.
 
-A structured API response does not establish measurement quality. First profile
-real data for nulls, source flags, repeated deliveries, revisions, reporting
-periods, units and gaps. OpenAQ distinguishes measurements and aggregations and
-provides period/coverage metadata; preserve those distinctions rather than
-assuming every row is a complete hourly reading.
-[OpenAQ measurement documentation](https://docs.openaq.org/resources/measurements)
+The normal input is a control, not absolute truth. Report natural source defects
+separately from injected defects. An omitted gap has no delivered record to flag;
+assess it against the frozen expected schedule.
 
-Use a controlled corruption experiment to guarantee interesting processing
-cases even when a collected sample has few natural defects. Call these
-**injected faults**, and report them separately from observed source problems.
-Keep API collection and the existing technology stack.
+Use stable SHA-256-based selection, never Python's process-dependent `hash()`.
+Record seed, selected fraction, eligible candidates, emitted counts, configuration,
+snapshot/catalog hashes, injector/rule/code versions and sampling window.
 
-## Architecture change
+## Shared preprocessing order
 
-```mermaid
-flowchart TD
-    API[OpenAQ and Open-Meteo] --> C[Collectors and original response journal]
-    C --> K[Existing live Kafka topics]
-    K --> A[Raw archive query]
-    A --> H[HDFS original raw history]
-    K --> S[Shared Spark quality rules]
-    S --> L[Live MongoDB facts and future hourly views]
-    H --> B[Batch cleaning with the same rule version]
-    B --> P[Curated Parquet and published batch views]
+1. Validate transport wrapper and raw checksum.
+2. Decode/parse candidate bytes; reject malformed structure without losing raw input.
+3. Validate required identity, timezone and chronological fields.
+4. Apply explicitly allowed representation repairs and record each action.
+5. Check semantic identity/hash integrity according to the contract.
+6. Attach source flags, physical validity and supported-period/unit flags.
+7. Persist decisions and resolve observation revisions.
+8. Evaluate usability of the winning revision, per weather variable when possible.
+9. Recompute affected hourly products and coverage.
+10. Attach history-based warnings without automatically replacing observed values.
 
-    H --> SNAP[Fixed source snapshot]
-    SNAP --> I[Deterministic fault injector]
-    I --> RK[Kafka quality_replay_raw]
-    I --> M[Separate evaluation manifest]
-    RK --> RA[Archive exact replay records]
-    RA --> RH[HDFS experiments by run ID]
-    RK --> RS[Spark experiment job using shared rules]
-    RH --> RB[Experiment batch job using shared rules]
-    RS --> E[Isolated experiment MongoDB]
-    RB --> E
-    E --> REPORT[Quality report and dashboard comparison]
-    M --> REPORT
-```
+The final implementation may combine passes, but these semantic dependencies must
+remain. Validation failures cannot be used to guess identities and retract data.
 
-The live path continues to process unmodified provider data. The experiment is
-an alternate input to the same processing logic, with a separate writer, database
-and checkpoints. It does not sit between live collection and monitoring. For a
-small first implementation, use the existing captured responses or a frozen
-JSONL sample before HDFS is available; record exactly which input was used.
-Never regenerate experiments by calling a changing API again.
+## Fault matrix
 
-Archive both the original source snapshot and every emitted replay record,
-including malformed bytes. Organize HDFS outputs into original raw, normalized
-observations, curated hourly/features, quarantine, and experiment evidence.
-These are storage stages within the existing Lambda architecture, not additional
-services. Continue using the collector response journal until archival exists.
+| Fault | PM2.5 | Weather | Expected treatment |
+| --- | --- | --- | --- |
+| Duplicate transport | Same event delivered again | Same vintage delivered again | Deduplicate logical facts; retain receipts |
+| Numeric string | Finite JSON-number string | Per-variable string | Parse only strict grammar; record repair |
+| Supported unit variant | ug/m3 aliases, mg/m3 | Defined temperature/wind/pressure conversions | Deterministic conversion with lineage |
+| Equivalent timezone | Same instant with offset | Valid/availability timestamps | Normalize UTC, preserve meaning |
+| Missing/null value | Identifiable null observation | One or several missing variables | Retain missingness; exclude affected values |
+| Impossible value | Negative PM2.5 | RH outside 0–100, negative wind/precipitation | Flag unusable, do not clamp |
+| Unsupported unit | Unknown concentration unit | Unknown unit for a variable | Preserve raw value; affected variable unusable |
+| Malformed payload | Invalid JSON/UTF-8/structure | Same | Quarantine; no trusted identity |
+| Integrity mismatch | Changed bytes with stale semantic hash | Same | Quarantine; no silent hash repair |
+| Delay/out-of-order | Late period or correction | Late vintage/availability | Preserve event time; recompute affected keys |
+| Missing interval | Omit all deliveries for a selected interval | Omit mapped weather interval | Coverage loss, not fabricated values |
+| Invalidating correction | New null/flagged revision | New vintage with unusable variables | Do not revive older values under the same selection policy |
+| Flatline/spike | Suspicious sequence | Suspicious variable sequence | Warning, not guaranteed repair or automatic exclusion |
 
-## Reproducible fault injection
+Existing v1/v2 injector supports nine row fault types and PM2.5 missing-interval/
+correction-to-null groups. Integrity, weather and statistical scenarios above are
+target work, not existing commands. Flatline input is currently rejected.
 
-Implement one bounded Python replay producer, provisionally
-`streaming/quality_replay.py`, rather than another long-running service. The
-module has inactive stubs; its CLI and publication behavior are not implemented.
-Use existing Kafka publication utilities.
-Initially replay detailed hourly PM2.5 events and the matching unmodified catalog;
-keep weather vintages unmodified so the first experiment stays manageable.
+Start with single-fault fixtures, then mixed profiles. Proposed 5%, 15%, 30%
+selected-input fractions are experiment presets, not real-world noise estimates.
+Group faults and duplicate emissions alter the final corrupted fraction; report
+both selected and effective fractions and ineligible selections.
 
-Each run records an immutable manifest containing:
+## Deterministic policy
 
-- `run_id`, source snapshot checksum and input record count.
-- Injector version, random seed, profile, rule version and code revision.
-- Frozen catalog snapshot, timezone/unit policy versions and event order.
-- Per-input lineage, chosen faults, original and emitted byte hashes, omitted
-  records, output delivery IDs and expected outcomes where knowable.
-- A deterministic release schedule, actual publish/processing times, final
-  per-partition offset cutoffs and completion status.
+PM2.5 canonical unit is µg/m³. Zero is valid; negative values are unusable. Only
+UTC-aligned one-hour periods from eligible stationary sensors enter initial hourly
+means. A high but plausible concentration is not automatically an error.
 
-Use a stable hash of the seed, input record identity and fault name for selection;
-do not depend on Python's process-randomized `hash()`. Order input deterministically
-and persist mutation parameters. A retry publishes the same delivery IDs and
-bytes; an intentional duplicate gets its own delivery ID and identical payload.
-Record restart/duplicate attempts separately from planned emitted deliveries.
+Target weather units and allowed conversions:
 
-Start with single-fault profiles and an unchanged control run. Then use a
-`mixed-v1` profile: select 20% of baseline deliveries deterministically and assign
-one primary fault to each, balanced across the enabled fault types. Duplicates
-can increase emitted count; omissions reduce it. Report both the selected-input
-rate and actual emitted/dropped counts. These are demonstration settings, not
-claims about defect rates in OpenAQ. Add compound faults only with explicit
-expected precedence and outcomes.
+| Variable | Canonical unit | Allowed explicit conversions | Physical validity |
+| --- | --- | --- | --- |
+| Temperature | °C | °F: (x−32)×5/9; K: x−273.15 | Negative °C is valid; below absolute zero invalid |
+| Relative humidity | % | Explicit fraction unit ×100 | 0–100 inclusive |
+| Surface pressure | hPa | Pa ÷100; kPa ×10 | Must be positive |
+| Wind speed | m/s | km/h ÷3.6 | Must be nonnegative |
+| Wind direction | degrees | Defined aliases; 360 maps to 0 | 0–360 input; negative/out-of-range invalid |
+| Precipitation | mm | Explicit cm ×10 | Must be nonnegative |
 
-| Fault | Example | Planned processing response |
-| --- | --- | --- |
-| Duplicate delivery | Same sensor/hour/content sent twice | Retain both raw deliveries; one current observation and aggregate contribution. |
-| Supported unit variation | `35 ug/m3` becomes `0.035 mg/m3` | Convert to `35 ug/m3`; preserve the received value/unit and conversion action. |
-| Numeric string | `35` becomes `" 35.0 "` | Explicit finite decimal parsing under a versioned repair policy; record the repair. Reject ambiguous strings. |
-| Missing/invalid value | `null`, `-5`, or `"unknown"` | Null/negative values remain flagged observations; unparseable values enter quarantine. Never replace them with zero. |
-| Equivalent timezone | `08:00Z` becomes `15:00+07:00` | Normalize to the same UTC instant and logical identity. A timezone-free timestamp is quarantined unless a documented source policy resolves it. |
-| Broken structure or unit | Truncated JSON, missing station ID, or `ppm` for PM2.5 | Preserve exact bytes and reason; quarantine structural failures and flag unsupported units. Do not guess identities or gas conversions. |
-| Delay and reordering | An old reading is released after newer event times, including beyond 24 hours | Preserve original observation/collection metadata; accept correction-aware facts and reconcile batch history even if diagnostics exclude it. |
-| Missing interval | Omit every delivery for one selected sensor/hour | Detect a gap only where inventory and expected cadence establish an expected observation; keep measured concentration null. |
-| Sensor anomaly | Multiply a positive reading by 10, or repeat a value for 12 consecutive hours | Flag a suspected spike or flatline for review; do not automatically erase a possible pollution episode or impute a measured value. |
+Do not guess units from magnitude. Unlisted aliases/conversions require a rules
+version update and tests. Null is not zero, bool is not a number, and NaN/infinity
+are not usable values. Numeric-string repair accepts finite strict JSON-number
+grammar with surrounding whitespace, not locale commas or ad hoc expressions.
 
-Missing intervals and flatlines are group scenarios. Select their sensor/hour
-groups before row mutations, reserve those groups from the mixed row profile,
-and report their exposure separately. A correction that sets a value to null is
-another explicit scenario: it must remove an earlier usable contribution.
+Physical plausibility warnings beyond these bounds need documented, configurable
+thresholds learned from training/available history. They must not erase legitimate
+extremes. A bad humidity value must not erase an otherwise valid temperature if
+the row's shared identity and timestamps are trustworthy.
 
-The unmodified baseline can already contain defects. Score injected repairs only
-where the baseline provides a valid reference; report natural defects separately.
-For irrecoverable missing values, success means correct detection and exclusion,
-not reconstruction of an unknowable original measurement.
+## Corrections, gaps and coverage
 
-## Transport and lineage contract — pending
+Resolve revisions before filtering. If a later identifiable PM2.5 correction is
+null, the earlier positive value is removed from the mean. A malformed record
+cannot do this because its identity is untrusted.
 
-`quality_replay_raw` is a new, experiment-only topic. It carries a valid outer
-wrapper around possibly invalid inner bytes, so even broken JSON has traceable
-lineage:
+Expected sensor-hours come from the frozen catalog, cadence and active bounds.
+Coverage = usable expected sensor-hours / expected sensor-hours. If expectation is
+unknown or denominator is zero, return null with a reason. Never infer full
+coverage from only rows that arrived. Distinguish sensor coverage, station-hour
+availability and per-variable weather coverage.
 
-| Field | Meaning |
-| --- | --- |
-| `schema_version`, `run_id`, `delivery_id` | Wrapper version and experiment/delivery identity. |
-| `dataset_kind` | Always `controlled_corruption`; separate from the provider's `source`. |
-| `original_topic`, `original_key` | Intended source contract and partition key. |
-| `source_record_ref` | Immutable snapshot/record pointer or original topic/partition/offset. |
-| `payload_base64`, `payload_sha256` | Exact replay payload bytes, including malformed UTF-8/JSON. |
-| `scheduled_release_index`, `published_at` | Replay ordering and actual transport time; retries retain the scheduled identity. |
+A weather correction changes a vintage. Product queries choose the newest
+eligible vintage at their declared availability cutoff, including unusable values;
+falling back to an earlier vintage needs a separately declared imputation policy.
 
-Keep the provider `source: openaq` inside valid replay payloads. Experiment
-isolation belongs to the wrapper and storage namespace, preserving existing
-source-qualified station identities. The outer wrapper must contain no expected
-answers, original values, fault labels or repair instructions. The evaluator
-alone reads those from the manifest; the quality engine cannot consult the
-manifest or dereference the original snapshot to repair a damaged value.
+Do not interpolate measured PM2.5/weather products. ML may use train-fitted
+imputation with missingness indicators, but it must not rewrite observations.
 
-A planned experiment dispatcher validates the wrapper, decodes the bytes, and
-routes the inner event through shared parsing/quality/projection logic using
-`original_topic`. The current Spark consumer has a fixed four-topic contract and
-cannot consume this wrapper yet. Do not add the replay topic to its subscriptions
-without implementing the dispatcher and storage isolation first.
+## Statistical warnings
 
-For a consistent value/unit mutation, recompute the candidate's revision hash
-with the shared identity helpers; preserve `event_id` when identity is unchanged.
-Equivalent UTC timestamps must retain the same identity. For numeric-string
-repairs, retain the received hash/bytes and record a derived normalized-content
-hash; the future repair path must explicitly validate this lineage rather than
-pretend the repaired content was originally received. Intentional hash/identity
-corruption belongs in a separate integrity-failure test.
+For flatlines/spikes, specify minimum history, valid sample count, window length,
+threshold version and ordering. Only prior available observations can form a
+reference window. Return insufficient-history status instead of a fabricated score.
 
-Never rewrite original `collected_at`, `ingested_at` or weather `available_at` to
-make replay look live. Record `replayed_at`/`processed_at` separately. Include newer
-event times before delayed events when demonstrating a watermark crossing; wall
-clock sleeping alone does not establish event-time lateness. Watermarks concern
-stateful processing, and records beyond their delay threshold may or may not be
-processed by those operators. Archive/fact paths must retain them regardless.
-[Spark event-time and watermark semantics](https://spark.apache.org/docs/3.5.8/structured-streaming-programming-guide.html#handling-late-data-and-watermarking)
+A controlled spike may resemble a real pollution episode. Evaluate warning
+detection and valid-control false positives separately; do not promise perfect
+detection or claim a warning corrected the value.
 
-## Explicit Spark processing stages
+## Evaluation outputs
 
-1. **Archive and parse:** preserve bytes first; validate JSON, schema, required
-   identities, timestamps, finite numbers and source/candidate hash consistency.
-   Route unidentifiable records to quarantine with their delivery coordinates.
-2. **Repair representation:** trim/parse unambiguous numeric strings, normalize
-   supported unit aliases and timezone offsets, and record every action. Numeric
-   string acceptance extends today's strict parser and needs shared-rule tests.
-   Do not invent timestamps, source flags, station identities or missing values.
-3. **Select current revisions:** collapse repeat deliveries and select the current
-   candidate per logical observation using the existing ordering contract. Keep
-   identifiable unusable revisions, so a correction to null/negative removes an
-   earlier usable value. Structural rejections without a trustworthy identity
-   cannot silently retract an existing observation.
-4. **Assess quality and enrich:** attach source flags, hard validity failures,
-   suspected anomalies and catalog metadata using explicit station/weather keys.
-   Persist a rule version, received/normalized values, action codes and lineage.
-5. **Aggregate and measure coverage:** calculate hourly concentrations from usable
-   current observations; produce expected-versus-usable sensor/hour coverage and
-   explicit gaps when an active sensor's expected cadence is known. No claim of
-   complete coverage where the denominator is unknown. Source snapshots without
-   periods remain ineligible for hourly aggregates.
-6. **Publish curated output and quality views:** write monitoring/feature datasets,
-   quarantine and deterministic quality summaries; reconcile speed and batch
-   using their input cutoffs and the same processing policy version.
+Report per-domain and per-variable counts, detection precision/recall where labels
+are meaningful, repair accuracy, valid-control false positives, duplicate collapse,
+lost coverage, correction effects and hourly error versus normal reference.
 
-Accepted and quarantined are terminal outcomes for an emitted delivery at a fixed
-rule version; repaired, flagged, duplicate and superseded are overlapping
-attributes. Do not add overlapping counters to claim an input/output balance.
-Quality counts must be retry-safe, keyed by delivery coordinates and rule version,
-using `(run_id, delivery_id, rule_version)` for planned experiment deliveries and
-`(topic, partition, offset, rule_version)` for live transport records. Count extra
-experiment publication attempts separately; never blindly increment summaries on
-every Spark attempt. Preserve the existing `stream_rejections` facility and add
-repair/quality detail alongside it.
+Assess deterministic repairs to numeric tolerance 1e-9 unless a tested conversion
+requires a documented tolerance. Destructive faults should reduce coverage, not
+appear as successful reconstruction. Report null/not-assessable with a reason for
+empty denominators or scenarios with no eligible candidates.
 
-Published derived views carry their rule version as well as input coverage.
-After a policy change, rebuild into a new generation and switch only after
-validation; an old-policy batch result cannot cover a new-policy speed result
-merely because it includes the same input offsets.
+Transport metrics include published ACK coverage, distinct receipts/decisions,
+redelivery, latency and recovery. Quality success does not prove transport success.
+Forecast robustness uses untouched normal reference targets; see
+[forecasting](forecasting.md).
 
-Suspected statistical anomalies are warnings initially. Hard invalidity determines
-aggregate exclusion; a high positive concentration alone is not invalid. Perform
-the first rolling anomaly analysis in bounded batch jobs with past-only windows;
-do not add unbounded stream state. Spark SQL supports the required lag and rolling
-calculations. [Spark window functions](https://spark.apache.org/docs/3.5.8/sql-ref-syntax-qry-select-window.html)
+## Access and reproducibility
 
-## Useful project improvements
+Processor containers receive only replay input and legitimate frozen context.
+Evaluator-only manifests include original values, mutation labels and expected
+outcomes and live outside processor mounts/credentials. A code import check alone
+is insufficient; verify job arguments and volume/access boundaries too.
 
-| Priority | Improvement | Project value and boundary |
-| --- | --- | --- |
-| Core | Quality report and dashboard panel | Show received/normalized examples, action reasons, natural versus injected faults, missing coverage, source age and processing lag. Add a pending `/api/v1/quality/summary` read endpoint with explicit dataset/run scope. |
-| Core | Quarantine replay after rule changes | Reprocess retained input with a new rule version and publish a new generation after validation. Preserve original bytes and earlier decisions. This demonstrates that the raw archive has a practical use. |
-| Core | Coverage-aware features | Preserve missingness and age indicators; allow imputation only inside training-fitted feature transformations. Keep measured monitoring history and evaluation targets unimputed. Compare forecasts with persistence. |
-| Optional | Sensor health and neighbor agreement | Report flatlines/spikes and disagreement with nearby stations when sufficient paired data exists. Reuse the planned station graph; describe warnings as suspected sensor issues, without treating neighbor agreement as ground truth. |
-
-Use existing Spark jobs, Kafka, HDFS and MongoDB. Defer an extra orchestration
-platform, separate quality microservice and additional live providers until the
-core experiment and monitoring path work.
-
-## Evaluation and assessment demonstration
-
-Run the frozen baseline through the same versioned pipeline, then the corrupted
-copy. Persist input/output hashes, rule/configuration versions, reports and Spark
-plans. Repeat with the same seed, shuffled delivery order and a stopped/restarted
-consumer. Compare final logical results after the same complete input cutoff,
-allowing transport offsets, processing timestamps and provisional intermediate
-views to differ.
-
-| Measure | Definition / expected evidence |
-| --- | --- |
-| Delivery accounting | At a completed cutoff, planned emitted deliveries equal accepted plus quarantined terminal decisions; injected omissions are recorded separately. Duplicate/retry attempts have their own transport counts. |
-| Detection precision/recall | Per fault type on eligible labeled cases: `TP/(TP+FP)` and `TP/(TP+FN)`. Keep naturally defective and unlabeled cases separate; report undefined denominators explicitly. Gap/anomaly scenarios use groups rather than delivery rows. |
-| Repair correctness | Fraction of labeled repairable cases restored to the baseline normalized value/identity within a declared numeric tolerance, such as `1e-9 ug/m3` for the fixture. Report wrong repairs and valid-control false positives. |
-| Logical invariance | Duplicate delivery, retry, equivalent units/timezones and order changes produce the same current observations and hourly results at the final cutoff. Invalidating corrections remove old contributions. |
-| Coverage and loss | Compare expected, received, usable and missing sensor-hours; explain any decrease in usable data rather than calling lower row counts an improvement. |
-| Aggregate effect | Compare hourly errors against baseline only for keys whose baseline contributions are fully recoverable. For destructive faults, compare against the expected retained subset and report lost coverage. |
-| Timeliness | Separate source age from publish-to-process latency and event-time lateness. Report throughput and p50/p95 processing latency without counting intentionally scheduled delay as processing cost. |
-| Forecast robustness | Optional: use the frozen real-data model on baseline and corrupted/processed inputs with unchanged real held-out targets. Label this a robustness experiment, separate from primary real-data forecast metrics. |
-
-Minimum acceptance: all deterministic fixture repairs match their specified
-outcomes; raw input remains recoverable; no experiment writes enter live serving;
-retries do not inflate counts; speed and batch agree for matched cutoffs and rule
-versions. Anomaly precision is measured, not assumed to reach 100%.
-
-Suggested presentation: show one real-data quality profile, then a unit conversion,
-duplicate, invalidating correction, malformed message, gap and delayed event.
-Show the before/after values, quarantine, quality summary and final hourly result.
-Finish by replaying a quarantined case after a rule update. Clearly label the
-controlled corruption throughout. Primary model training/evaluation and normal
-station graph analysis continue to use real, unmodified source history.
+Save configuration, checksums, reports and version lineage. Keep legacy runs
+immutable. A new rule version reprocesses archived candidates into new output
+namespaces, then compares results before any serving promotion.

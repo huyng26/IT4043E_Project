@@ -1,172 +1,151 @@
-# MongoDB schema v2 and repository
+# MongoDB storage contracts
 
-`database.MongoDB` is the project's MongoDB read/write boundary. It owns connection
-lifetime, validators, indexes, catalog/fact writes, bounded reads, job state and
-atomic budget reservations. It does not poll APIs, sleep, schedule workers, or
-publish Kafka messages. Those responsibilities belong to `collectors/`.
+**Implemented:** serving schema v2 and experiment quality schema v1.
+**Target:** separate versioned hourly products, dependency state, batch generations
+and predictions. `database.MongoDB` is the existing persistence boundary; it owns
+connections, validators/indexes and guarded writes, not polling or scheduling.
 
-There are two database roles: `MONGO_COLLECTOR_DATABASE` holds collector recovery,
-outbox, quotas, jobs, `collector_latest` and scheduling catalog caches;
-`MONGO_DATABASE` holds serving facts/catalog, written only by Spark after Kafka.
-The collector CLI reads serving history through a separate repository connection.
-See [pipeline ownership and operation](streaming.md).
+## Database roles
 
-Use regular collections. Deterministic IDs and guarded updates are necessary for
-corrections and uniqueness; MongoDB time-series collections are not used here.
-All database dates are timezone-aware UTC BSON dates. Exact collection ordering
-also uses a fixed-width microsecond ISO string because BSON dates retain only
-millisecond precision. Kafka/source envelopes keep their original ISO timestamps.
-
-## Catalog
-
-| Collection | `_id` | Main fields and purpose |
+| Role | Default | Writer |
 | --- | --- | --- |
-| `parameters` | `openaq:<parameter ID>` | `source_id`, `name`, `unit`, provider payload; all parameters returned by OpenAQ. |
-| `cities` | Source/country/normalized-locality hash | `country_code`, `name`, `normalized_name`, `identity_kind`, nullable `administrative_id`, `updated_at`. |
-| `stations` | `openaq:<location ID>` | Country, nullable city/locality, timezone, GeoJSON `geo`, mobility, provider/licenses, parameter names, raw metadata and first/last seen times. |
-| `sensors` | `openaq:<sensor ID>` | Source numeric ID, station/location IDs, country/city, parameter object, original metadata and first/last seen times. |
-| `weather_locations` | Hash of requested coordinates | Latitude/longitude and configured coordinate precision. |
-| `station_weather` | Station ID | Reference to one weather location, without unbounded station arrays. |
+| Collector control | `urban_air_quality_collector` | Collectors |
+| Live serving | `urban_air_quality` | Live Spark |
+| Experiment | `urban_air_quality_quality` | Isolated quality job |
 
-OpenAQ supplies locations and optional `locality`, rather than a canonical global
-city registry. A `cities` document represents a **source locality label within a
-country**, not a verified administrative municipality. Same-named localities can
-be ambiguous; original names, country and station coordinates remain available
-for later geocoding/resolution. Missing locality stays null on a station and does
-not exclude its sensors or measurements. No inferred city name is fabricated.
+Names must remain distinct. Experiment initialization rejects configured/default
+live names and databases containing live marker collections. The target API reads
+serving/report state, not collector recovery records.
 
-Inventory scans have no country, coordinate, parameter or mobility filter. Mobile
-stations are retained. Weather enrichment is created for stationary stations with
-valid coordinates; the requested coordinates are rounded to the configured grid
-to reuse requests. Missing/mobile coordinates do not block air-quality collection.
-Station-to-weather mappings are independent of station identity.
+Use regular collections and deterministic keys. BSON UTC dates have millisecond
+precision; exact revision ordering also retains a fixed-width microsecond ISO
+representation. Do not silently change ordering during migration.
 
-Indexes cover country/city/ID, station/parameter/sensor ID, source/sensor uniqueness,
-station GeoJSON proximity, and weather mappings. Relationships use references;
-measurements are never embedded in station or city documents.
+## Implemented catalog
 
-## Air-quality facts
+| Collection | Identity and purpose |
+| --- | --- |
+| `parameters` | Source-qualified OpenAQ parameter ID; original unit/metadata |
+| `cities` | Source/country/normalized-locality hash; optional administrative ID |
+| `stations` | Source-qualified location ID; coordinates, mobility, timezone, provider/license metadata |
+| `sensors` | Source-qualified sensor ID; station/parameter references and source payload |
+| `weather_locations` | Requested-coordinate hash; precision and coordinates |
+| `station_weather` | Station ID referencing one reusable weather location |
+
+City documents represent source locality labels, not verified municipalities.
+Missing locality remains null. Global inventory retains mobile/unsupported sources;
+weather enrichment requires valid stationary coordinates.
+
+Indexes support country/locality/station/parameter queries, source uniqueness,
+GeoJSON proximity and station-weather mapping. Observations are referenced, not
+embedded as unbounded station arrays.
+
+## Implemented air-quality facts
 
 | Collection | Identity | Behavior |
 | --- | --- | --- |
-| `measurement_revisions` | Hash of event ID and payload revision | Immutable distinct source content with first captured provenance. Every raw delivery is separately retained in raw capture/outbox. |
-| `measurements` | Event ID | Current revision of a sensor/parameter/source-period observation. |
-| `latest_measurements` | Source-qualified sensor ID | Latest detailed period, with corrections resolved. |
-| `source_latest` | Source-qualified sensor ID | Fast `/latest` snapshot: instant observed time, original value/unit and fetch provenance. It has no invented source reporting period. |
+| `measurement_revisions` | Event ID + revision hash | Immutable source content revisions |
+| `measurements` | Event ID | Winning revision for one observation period |
+| `latest_measurements` | Source-qualified sensor ID | Latest detailed period, with corrections |
+| `source_latest` | Source-qualified sensor ID | Instant source snapshot, reporting period unknown |
 
-A measurement document contains:
+Measurements include schema v2, event/revision IDs, source/station/sensor/parameter,
+period bounds, original value/unit, canonical PM2.5/flags, collected/ingested times,
+revision order, provider payload/source flags and raw-response reference.
 
-```text
-_id, schema_version=2, event_id, revision_hash
-source, station_id, sensor_id, parameter
-period_start, period_end                 # BSON UTC dates
-value, unit                             # source value, including null or zero
-value_ug_m3, quality_flags               # current PM2.5 policy only
-collected_at, ingested_at, revision_order
-source_flags, provider_payload, raw_response_id
-```
+Write order is revision → current → latest. Guarded updates reject older revisions.
+An identifiable null/negative correction can replace a usable value. A correction
+to an older hour cannot displace a later period in latest. Structural/hash failure
+goes to rejection; it does not update observation state.
 
-The repository validates envelope fields, chronology and identity/revision hashes
-before writing. PM2.5 follows the established unit/quality rules; other parameters
-retain original units without inventing gas conversions. Collection accepts
-different reporting intervals and mobile sensors even when the initial hourly
-PM2.5 processing path cannot aggregate them.
+There is no transaction across these projections. Spark retry repairs partial
+writes. Original repeated deliveries remain traceable in raw capture/outbox and,
+in the target, HDFS.
 
-Write order is revision → current observation → latest detailed observation.
-Atomic update pipelines replace a projection only when its revision ordering is
-newer. Invalid corrections, including null/negative PM2.5 values, supersede older
-usable readings. Older-hour corrections cannot displace a later-hour latest
-reading. Repeat writes reuse keys; stale writes cannot restore an old value.
-There is no transaction spanning these three collections: interrupted projections
-are repaired by Spark retrying the uncommitted Kafka micro-batch. Legacy migration
-also routes input through Kafka and Spark rather than writing these projections.
+History uses station/parameter/end-time/ID and sensor/end-time/ID indexes, bounded
+1–1,000 limits and cursors; a query window is at most 90 days. Latest detailed
+facts and source latest snapshots have separate accessors.
 
-`source_latest` is separate because OpenAQ's latest endpoint omits reporting
-periods and can miss delayed/historical revisions. Its snapshot comparison
-detects changed values at the same observed time as well as new timestamps.
-A separate `collector_latest` cache in the control database has a durable
-pending-dispatch flag to repair a crash between detecting a change and requesting
-the detailed sensor job. Serving `source_latest` is written by Spark and does not
-drive crawler scheduling. Detailed facts are the source for later hourly
-processing; the fast snapshot is explicitly labeled when read.
+## Implemented weather
 
-History indexes use station/parameter/end-time/ID and sensor/end-time/ID. Revisions
-have event/revision uniqueness. Reads use bounded limits and cursor pagination;
-history ranges cannot exceed 90 days per request. `get_latest()` exposes detailed
-observations; `get_source_latest()` exposes source snapshots with their real dates.
+`weather_vintages` uses `vintage_id` and retains location/model/valid time,
+`available_at`, nullable issue time, original hourly values/units and response
+lineage. Its location/model/valid-time/descending-availability index supports
+`get_weather(..., available_before=origin)`.
 
-## Weather facts
+Several vintages can exist for a valid hour. Never overwrite historical fetch
+availability or return a later vintage as a historical feature.
 
-`weather_vintages` uses the envelope's `vintage_id` and stores location, model,
-UTC valid time, actual fetch availability, original per-hour provider data, units,
-quality and full-response reference. Every fetch vintage remains available.
-`issue_time` stays null when the provider does not supply it.
-
-The index is `(location_id, model, valid_time, available_at descending)`.
-`get_weather(..., available_before=forecast_origin)` filters out vintages fetched
-after the supplied origin; retrospective data must not be treated as previously
-available. Results are bounded and can contain several vintages of one valid hour.
-
-## Ingestion and operational state
-
-The following collector collections live in the control database, not the
-serving database. Spark's serving-side `stream_rejections` retains malformed
-Kafka events by topic/partition/offset; `control/stream:<query-name>` records
-successful batch offset summaries.
+## Implemented control and rejection state
 
 | Collection | Purpose |
 | --- | --- |
-| `raw_responses` | Append-only response text, safe headers, request parameters, original collection timestamp, ingestion context and staging completion. |
-| `collector_outbox` | Request/row identity, original envelope, topic/key and acknowledged broker coordinates. |
-| `api_budgets` | Hashed key scope, atomic rolling request reservations, weighted weather charges and shared reset deferrals. |
-| `collector_jobs` | Durable schedule, payload, priority, checkpoint, lease owner/expiry, trigger generation, errors and success times. |
-| `control` | Completed query windows, schema marker and last completed catalog generation. |
+| `raw_responses` | Response bytes/text, safe headers, request/capture context and staging completion |
+| `collector_outbox` | Request/row identity, envelope, topic/key and ACK coordinates |
+| `collector_jobs` | Durable schedule, checkpoints, leases and trigger generation |
+| `api_budgets` | Shared hashed-key request reservations and deferrals |
+| `collector_latest` | Scheduling cache with pending-dispatch recovery |
+| `control` | Schema/catalog/query progress in the relevant database |
+| `stream_rejections` | Serving-side invalid Kafka records keyed by coordinates |
 
-Job acquisition is atomic. Heartbeats renew leases during slow queries or quota
-waits; an expired owner cannot acknowledge/checkpoint a job claimed by another
-worker. A trigger arriving during execution increments a generation, making the
-job due again after completion. Each catalog/latest page and detailed sensor
-window is a bounded scheduling unit. Failure retains committed progress.
+Completed scheduling/query windows do not establish source coverage. The collector
+latest cache is separate from serving `source_latest`.
 
-Successful query cursors do not prove provider coverage: empty responses can
-complete. The status command exposes pending jobs, oldest due times and failures.
-Source freshness is the observation date; fetch/scheduling times describe pipeline
-availability and delay. These meanings must remain separate in the future API.
+## Implemented experiment quality v1
 
-## Python reads
+| Collection | Identity/semantics |
+| --- | --- |
+| `quality_decisions` | One terminal decision per run/delivery/rule; canonical decision JSON plus query fields |
+| `quality_receipts` | One Kafka receipt per coordinates/rule in the current job scope |
+| `quality_rejections` | Invalid wrappers/wrong topics/conflicting redeliveries, with raw bytes |
 
-Install collector dependencies and load `.env` before constructing the repository:
+Canonical decision JSON preserves values that BSON cannot directly represent.
+A malformed inner payload is a quarantine decision, not a wrapper rejection.
+Repeated publication adds receipts without changing the terminal decision.
+Target cluster/dataset scoping must prevent coordinate collisions across topic
+recreation or independent environments.
 
-```python
-from datetime import datetime, timedelta, timezone
-from dotenv import load_dotenv
-from database import MongoDB
+## Target product collections — P4/P5/P7
 
-load_dotenv()
-with MongoDB() as db:
-    cities = db.list_cities(country_code="VN", limit=100)
-    stations = db.list_stations(country_code="VN", parameter="pm25", limit=100)
-    if stations["items"]:
-        station_id = stations["items"][0]["_id"]
-        latest = db.get_latest(station_id, parameter="pm25")
-        weather_location = db.get_weather_location_for_station(station_id)
-        end = datetime.now(timezone.utc)
-        history = db.get_measurements(station_id, end - timedelta(days=1), end,
-                                      parameter="pm25", limit=100)
-        # Pass history["next_cursor"] for the next page of this same range.
-```
+Names below are proposed and require validators, index tests and migrations.
+
+| Collection | Proposed unique key | Required state |
+| --- | --- | --- |
+| `experiment_runs` | Run ID | Comparison/mode/snapshot/rules/config, immutable |
+| `input_changes` | Scope + broker identity + affected key | Pending/applied state for recoverable invalidation |
+| `key_dependencies` | Scope/run/rule/product key | Input version, pending/dirty state, applied frontier and context versions |
+| `speed_hourly_views` | Scope/run/rule/station/hour | Complete product at dependency version; explicit null/coverage |
+| `speed_weather_views` | Scope/run/rule/location/model/time/selection context | Per-variable usability and vintage lineage |
+| `batch_generations` | Generation ID | Manifest/cutoff/hash, building/validated status |
+| `batch_hourly_views` | Generation + product key | Immutable PM2.5 products including invalidations |
+| `batch_weather_views` | Generation + weather product key | Immutable vintage-aware weather products |
+| `active_generations` | Scope/run/rule/product family | CAS-controlled pointer to validated generation |
+| `quality_summaries` | Scope/run/rule/window/domain/generation-or-input-version | Derived retry-safe counts/coverage |
+| `models` | Model version | Artifact reference, split/feature lineage and metrics |
+| `predictions` | Scope/run/station/origin/horizon/model | Prediction, input cutoff and quality status |
+| `graph_results` | Graph version + entity ID | Optional P9 output |
+
+Every product has its own schema version. Do not simply change the source schema
+v2 marker because derived products were added. Exact compound indexes follow
+bounded API access patterns, with scope/run/rule leading where appropriate.
+
+Single-document atomic updates and immutable artifacts are available without
+assuming a MongoDB replica-set transaction capability. The change-journal,
+publication and read-fencing protocol is specified in
+[batch/serving](batch-serving.md); implement it explicitly rather than assuming
+fact and version writes are atomic.
 
 ## Migration and retention
 
-`python -m collectors migrate` copies existing serving-database outbox envelopes
-and station metadata into pending collector outbox entries. Kafka and Spark then
-reprocess them. It preserves original timestamps, raw records and source Kafka
-acknowledgements, is repeatable, and does not delete old data.
-`recover` handles incomplete captured responses in the control database. Migration is
-an explicit maintenance command, not a full scan on every worker startup.
+Current validators use moderate validation to retain older documents while
+validating new writes. `collectors migrate` queues legacy envelopes/catalog
+through Kafka; `recover` restages captured responses. Neither is a reason to
+delete old source data.
 
-Validation is moderate so existing v1 documents are retained during migration;
-new inserts are validated. Global inventory reads select v2 catalog documents.
-No raw/fact TTL deletion is configured. A later retention policy must account for
-HDFS archive acknowledgement and serving/replay requirements before deleting data.
-Spark hourly/batch serving views remain a separate layer from source facts.
+There is currently no raw/fact TTL deletion policy. Target retention must protect
+archives, retained generations, experiments and model reproducibility. Never add
+a TTL to correctness state without a tested recovery/rebuild path.
+
+Version upgrades need representative fixtures, repeatable migration, rollback
+limits and old-reader behavior. Existing serving/experiment namespaces remain
+separate during migration.

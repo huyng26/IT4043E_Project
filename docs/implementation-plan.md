@@ -1,125 +1,346 @@
-# Implementation plan
+# Phased implementation plan
 
-The [detailed system design](system-design.md) defines the agreed stack: Kafka, PySpark on Kubernetes, HDFS, MongoDB, Spark MLlib, GraphFrames, FastAPI, and React. Use kind for local deployment. PM2.5 monitoring comes first; AQI is deferred.
+**Status: implementation backlog, not a claim of completed phases.**
+P0–P8 are required; P9 is optional. Existing code is reused where its behavior
+matches the gates below. The two-week Azure window is an operating/demo window,
+not an assumed development deadline. Team size and delivery date remain unspecified.
 
-The proposed [dirty-data extension](data-quality.md) adds quality profiling,
-controlled fault injection, shared cleaning rules and measurable quality outputs.
-Its first four build steps are implemented: contracts, profiling, shared rules,
-the deterministic single-fault/mixed replay builder, missing-interval and
-correction-to-null scenarios, a baseline-vs-corrupted evaluator, and the isolated
-Kafka topic, dispatcher, experiment database and Spark job (compose profile
-`quality`). Flatlines and batch reconciliation are still placeholders, and the
-live pipeline commands do not run the injector. Follow the
-[implementation map](data-quality-implementation.md) for status and next steps.
+## Dependency map
 
-## Start coding during milestone 1
-
-Infrastructure does not need to block the first executable code. Start with a small local replay that makes the measurement contract and correction rules reviewable, while source feasibility is investigated.
-
-**Implemented:** `streaming/measurements.py` and `streaming/replay.py` provide a standard-library-only hourly PM2.5 processing path. Run from the repository root:
-
-```sh
-python3 -m streaming.replay data/sample_measurements.jsonl
-python3 -m unittest discover -s tests -v
+```mermaid
+flowchart LR
+  P0[Baseline and contracts] --> P1[Bounded data and frozen snapshot]
+  P1 --> P2[Both-domain noise and shared rules]
+  P0 --> P3[Kubernetes and raw archive]
+  P1 --> P3
+  P2 --> P4[Distributed speed products]
+  P3 --> P4
+  P4 --> P5[Batch and serving consistency]
+  P5 --> P6[API and comparison dashboard]
+  P5 --> P7[Forecasting and robustness]
+  P6 --> P8[Integrated assessment and operations]
+  P7 --> P8
+  P8 --> P9[Optional graph analysis]
 ```
 
-It validates records, preserves original payloads, derives stable observation/revision identities, normalizes supported mass units, resolves revisions, and recomputes station/hour means. Tests cover repeated deliveries, corrections, replay order, invalid corrections, missing values, zero, unsupported units, and source flags.
+API contract/mock work can start before P5; it cannot pass integration acceptance
+until reconciliation works. Forecast feasibility/data acquisition starts in P1;
+training completion waits for stable features. Infrastructure preparation can
+overlap P2 after P1 contracts are frozen. Shared-file/interface edits need one
+designated owner; overlap is not permission to merge incompatible changes.
 
-This slice accepts only UTC-aligned one-hour source periods for aggregation. It does not estimate coverage, calculate AQI, or prove distributed delivery guarantees. Its synthetic fixture is separate from future real historical data. Use its tests and contract as the reference when implementing Spark processing; verify equivalent results from Spark.
+## Phase summary
 
-**Collection implementation:** `collectors/` provides OpenAQ v3 discovery,
-recent coverage reporting, a source-to-envelope adapter, paginated live polling,
-and bounded historical backfill. Open-Meteo polling is independent and preserves
-model/fetch vintages. Docker Compose starts MongoDB first, with an optional Kafka
-profile. MongoDB captures responses, stages a durable outbox, shares API budgets,
-and retains cursors in a separate collector-control database; publication waits for Kafka ACKs. Recovery restages incomplete
-captured responses with original provenance. See the [collection guide](collectors.md).
+| Phase | Deliverable | Main code surface | Completion evidence |
+| --- | --- | --- | --- |
+| P0 | Reproducible baseline and contract ledger | Existing tests/config/docs | Baseline report and unresolved assumptions |
+| P1 | Bounded real PM2.5 + weather snapshot | `collectors/`, new snapshot tooling | Checksums, catalog, coverage and availability report |
+| P2 | Paired multisource quality experiment | `streaming/quality/`, replay/evaluator | Both-domain faults, controls and reproducibility |
+| P3 | Persistent K3s stack and raw archive | New `deploy/`, archive module, integration harness | Real pods, storage, archive/restart proof |
+| P4 | Shared distributed speed processing | Spark, quality dispatcher, database | Local/Spark parity, idempotent hourly products |
+| P5 | Batch generations and safe serving | Batch module, schema, resolver | Cutoff/recovery/correction consistency |
+| P6 | Product API and comparison dashboard | `api/`, `dashboard/` | Contract tests and end-to-end workflows |
+| P7 | PM2.5 forecast and robustness analysis | `ml/`, Spark jobs, model storage | Chronological metrics and leakage checks |
+| P8 | Reproducible assessment release | Runbooks, benchmarks, evidence | Full demo, recovery and cost evidence |
+| P9 | Optional station graph | New graph job/output | Graph computation with meaningful interpretation |
 
-**Scope update:** collection now discovers all OpenAQ locations and parameters,
-without a pilot-city filter or station cap. `database.MongoDB` owns schema v2,
-read/write methods and indexes. Persistent jobs provide daily global discovery,
-hourly recent-latest sweeps, detail triggers, and background reconciliation with
-shared quotas. See [schema](mongodb-schema.md) and [global operations](collectors.md).
+Paths marked **new/proposed** below do not exist yet. A task author may adjust a
+path before coding, but must update this plan and the owner contract.
 
-**Processing boundary implemented:** collectors publish measurements, weather,
-latest snapshots and catalog metadata to Kafka. `streaming.spark` consumes them
-with Structured Streaming and writes serving MongoDB projections on executor
-partitions. Collectors no longer write serving facts. Compose runs the local
-Spark development process with persistent checkpoints; malformed events are
-retained and failed writes retry. See [pipeline operation](streaming.md).
-Hourly Spark aggregates, HDFS archival and the assessed kind deployment remain pending.
+## P0 — Baseline and shared contract freeze
 
-**Still required for milestone 1:** live OpenAQ/Open-Meteo access and schema writes
-are verified, but continuous usable history and cadence/quality coverage must be
-assessed from collected source periods. Global inventory progress and per-source
-backlogs remain visible; a partial scan is not evidence of complete coverage.
-The PM2.5 hourly processing policy is still limited to supported one-hour periods,
-while collection retains other parameters and periods without discarding them.
+**Inputs:** current repository and this documentation. No cloud required.
 
-## Delivery sequence
+Tasks:
 
-| Milestone | Work | Done when |
-| --- | --- | --- |
-| 1. Executable rules and source feasibility | Keep the local replay runnable; add real station/sensor discovery, configuration, an OpenAQ adapter, and a source coverage report. | Demo/tests pass, selected sensors and reporting periods are documented, and real payloads can be converted to the internal envelope. |
-| 2. Kubernetes infrastructure | Add kind configuration and manifests for Kafka, HDFS, MongoDB, and Spark, with persistent storage and required indexes/topics. | Two Spark executors process tasks; HDFS reports three replicas; Kafka publish/read and MongoDB read/write checks pass. |
-| 3. Ingestion and archive | Implement independent OpenAQ and Open-Meteo polling, pagination, retries, shared request budgets, and durable progress; archive Kafka records to HDFS. | Both topics receive data, progress survives restarts, and immutable archives retain broker coordinates and provenance for replay. |
-| 3a. Dirty-data experiment | Profile a frozen real sample; add a seeded replay producer, experiment wrapper/dispatcher, isolated database/checkpoints, shared repair rules and evaluator-only manifest. | Single-fault and mixed runs are reproducible; raw bytes survive; repairs, quarantine, duplicates, gaps and invalidating corrections have expected outcomes; a baseline comparison and restart run are saved. |
-| 4. Monitoring path | Port/verify hourly rules in Spark; add retry-safe quality/coverage summaries, FastAPI and an initial React view. | Concentrations, history, repair/rejection reasons, coverage and freshness are visible; experiments are clearly labeled and isolated from live views. |
-| 5. Batch serving | Rebuild history from a committed archive snapshot; publish versioned batch results and implement per-key speed/batch selection. | Corrected history is published safely; failed publication preserves the previous generation; serving does not duplicate hours. |
-| 6. Advanced analytics | Add Spark analytics evidence, MLlib forecasting against persistence, and GraphFrames station relationships. | Required techniques execute with saved evidence; chronological forecast metrics and graph outputs are available through the API. |
-| 7. Assessment package | Document startup, benchmark runs, recovery demonstrations, and limitations. | The project can be reproduced and demonstrated from written instructions. |
+- **P0.1:** Record commit, working-tree changes, Python/dependency versions and
+  existing replay/test results. Separate skipped, fake-service and real-service
+  tests. Preserve unrelated work.
+- **P0.2:** Inventory existing source envelope v1, MongoDB v2, quality wrapper v1,
+  rules-v1 and injector-v1/v2. Save representative fixtures and current CLI help.
+- **P0.3:** Review [data contracts](data-contracts.md) and
+  [batch/serving](batch-serving.md); name owners for snapshot format, wrapper v2,
+  rule v2, aggregate identity and API response schema.
+- **P0.4:** Make an evidence index with commit/config/hash fields. Identify missing
+  real source files rather than assuming historical local artifacts are available.
 
-## Other coding that can start early
+**Acceptance:** baseline runs are reproducible; each changed shared contract has
+an owner/version/compatibility decision; no existing behavior is relabeled as
+weather support or batch processing.
 
-The next bounded slice is **quality profiling and a local dirty-data replay**.
-This can use frozen JSONL/captured responses before Kubernetes or HDFS exists:
+**Handoff:** baseline report, dependency list, fixture inventory and open decisions.
+**Boundary:** no infrastructure rollout or application rewrite in this phase.
 
-1. Profile a real sample and preserve its checksum, catalog/cadence assumptions
-   and natural defects. Keep the existing synthetic fixture as a small regression
-   reference; do not describe it as collected source data.
-2. Add deterministic single-fault fixtures for duplicates, supported unit changes,
-   numeric strings, missing/negative values, malformed input and equivalent UTC
-   timestamps. Specify repair versus flag/quarantine outcomes before extending
-   the shared parser. Add grouped gap, correction and delay scenarios separately.
-3. Compare baseline and corrupted local replays using an evaluator-only manifest;
-   save examples and a machine-readable report. Verify that the processor cannot
-   read expected answers and that destructive faults report lost coverage.
-4. Add the isolated Kafka wrapper/dispatcher and Spark job; use a different
-   serving database/checkpoint. Verify shared-rule parity, counts after retries
-   and speed/batch agreement once archival and batch processing are available.
-5. Expose the quality summary and quarantine reasons alongside monitoring.
-   Add quarantine replay with a new rule version. Defer statistical sensor-health
-   warnings until the core quality experiment works.
+## P1 — Bounded collection and frozen multisource data
 
-Do not add new infrastructure to run the first local quality slice. The
-[quality design](data-quality.md) gives the fault matrix and evaluation criteria.
+**Depends on:** P0. **Reuse:** adapters, jobs, outbox, captured-response recovery,
+catalog, source storage and regeneration tooling.
 
-Other independent work:
+Tasks:
 
-- **Source discovery CLI:** report candidate sensors, cadence, available history, and missing coverage before investing in ingestion.
-- **MongoDB keys/index definitions and Kafka topic configuration:** turn documented storage identities into deployment artifacts for milestone 2.
-- **API and React prototypes using explicitly labeled fixtures:** work can proceed before live ingestion, provided readiness and missing-data behavior remain honest.
+- **P1.1:** Add a validated bounded collection profile alongside existing global
+  scope. Select source-qualified station/sensor IDs, stationary eligibility,
+  PM2.5 period/unit policy, history window and weather mappings. Reject silent
+  truncation; report selected/excluded/backlogged sources.
+- **P1.2:** Produce a cadence/coverage report from actual periods and catalog
+  activity bounds. Assess 20–50 stations and 30 days initially; reduce scope
+  explicitly when sources cannot supply this. Preserve missing hours.
+- **P1.3:** Implement a snapshot exporter (proposed
+  `collectors/snapshot.py`) using the versioned multisource row contract. Freeze
+  air-quality and weather envelopes, catalog, mappings, collection window,
+  availability assumptions and content hashes.
+- **P1.4:** Support captured/outbox export before HDFS exists; later use the same
+  format from an archive cutoff. Record absent Kafka coordinates honestly.
+  Never rerun live APIs to reconstruct a supposedly identical snapshot.
+- **P1.5:** Implement wrapper v2 parsing/serialization and exact experiment topic
+  allowlists together. Preserve v1 fixtures and `quality_replay_raw` compatibility.
+  Define stable paired comparison IDs and distinct normal/noisy run IDs.
+- **P1.6:** Assess forecast feasibility early: usable PM2.5 history, weather
+  availability, train/validation/test boundaries and viable station coverage.
+  Historical weather fetched today must be labeled retrospective.
 
-Run the global discovery service and assess actual period/cadence coverage before
-extending hourly processing rules.
+**Acceptance:** export is deterministic for fixed inputs; checksums detect edits;
+both source domains and catalog/mapping versions exist; invalid source hashes are
+not silently repaired by export; availability provenance is visible; the
+bounded/global configurations are independently testable.
 
-## Essential correctness checks
+**Tests:** export/import round trip, empty source domain, partial catalog, duplicate
+outbox records, wrong hash, coordinate-free capture export, deterministic ordering,
+old wrapper compatibility and unknown-topic rejection.
 
-- Preserve source payloads, units, observation periods, identities, revisions, collection times, and ingestion times.
-- Expect repeated delivery. Test retry-safe projections, stale revision rejection, corrections that invalidate earlier readings, and recovery after partial writes.
-- Keep every raw Kafka record in HDFS, including invalid input; give each streaming query its own checkpoint.
-- Reconcile speed and batch results using committed offsets and per-key input coverage. Publish a batch generation only after all checks succeed.
-- Use chronological model evaluation and recorded availability where known. Keep generated performance workloads separate from real training/evaluation data.
-- Show source freshness separately from processing delay. Retain missing values as null and quality failures explicitly.
-- Keep source snapshots immutable and fault labels out of processing inputs;
-  version repair policies and retain received bytes plus transformation lineage.
-- Reproduce experiments from a fixed snapshot/seed and keep their topic, serving
-  database, archive paths and checkpoints separate from live monitoring.
-- Measure valid-control false positives, repair correctness and lost coverage;
-  warnings must not automatically suppress possible real pollution episodes.
+**Handoff:** immutable snapshot manifest, coverage/availability report, example
+v2 fixtures, selected scope and forecast feasibility decision.
+**Rollback:** retain old export fixtures and global collector behavior.
 
-The [system design](system-design.md) contains the complete rubric, deployment
-sizing assumptions, source references, and assessment scenarios. Local replay and
-the collector/outbox slice and Kafka-to-Spark-to-MongoDB fact projections are implemented. Milestone 2's kind cluster, milestone
-3's HDFS archive, and later processing/serving paths remain pending. Docker Compose
-is the collector development setup.
+## P2 — Noise and shared preprocessing for both domains
+
+**Depends on:** P1. **Reuse:** seeded PM2.5 injector, coverage arithmetic, rules,
+local runner, independent evaluator and anti-label-leak tests.
+
+Tasks:
+
+- **P2.1:** Add a paired-run builder: normal copies snapshot payloads; noisy applies
+  versioned mutations. Both use the same rules, snapshot and evaluation window.
+  Keep `config/quality.example.json` disabled by default.
+- **P2.2:** Introduce rules-v2 and an explicitly versioned multisource injector.
+  Preserve rules-v1/injector-v1/v2 reproduction. Extend decisions with domain,
+  per-variable weather usability, canonical values and transformation lineage.
+- **P2.3:** Implement both-domain representation faults: duplicate transport,
+  numeric strings, supported units and equivalent timezone encodings. Specify
+  candidate identity/hash handling before injection.
+- **P2.4:** Implement missing/null, impossible values, malformed payloads,
+  unsupported units, delayed/out-of-order delivery, grouped gaps and invalidating
+  corrections for both domains. Zero is valid where physically meaningful.
+- **P2.5:** Add configurable flatline/spike warnings using only available history.
+  Warnings do not automatically discard plausible extreme pollution. Keep these
+  separate from deterministic repair claims.
+- **P2.6:** Extend profiling and evaluator metrics: per-domain/per-variable
+  detection, repair accuracy, control false positives, coverage loss and aggregate
+  error. Add isolated faults before mixed 5/15/30% experiment presets.
+- **P2.7:** Give processors access only to candidate inputs and frozen legitimate
+  context. Keep mutation labels/original answers evaluator-only.
+
+**Acceptance:** both PM2.5 and weather faults are exercised; same snapshot/config/
+seed/version yields identical replay bytes; no-op control remains semantically
+equivalent; all deterministic repairs match independent expected values;
+destructive faults remain missing or unusable; zero-denominator metrics are null
+with an explanation.
+
+**Tests:** boundary values, partial weather rows, genuine source flags, missing
+catalog, correction-to-null, delayed revision, bad identity/hash, mutation tests
+for the evaluator and import/access checks preventing manifest leakage.
+
+**Handoff:** rules/fault compatibility matrix, local paired-run report, fixtures
+and changed contract versions. **Boundary:** no claim of distributed correctness.
+
+## P3 — Kubernetes, durable services and immutable archive
+
+**Depends on:** P0/P1 contracts. P2 can proceed independently after interfaces freeze.
+
+Tasks:
+
+- **P3.1:** Prepare proposed `deploy/k3s/` manifests, images, namespace/service
+  accounts, secrets templates, resource requests/limits, readiness checks and
+  persistent volume layouts. Pin tested image versions/digests.
+- **P3.2:** Validate on a local Kubernetes environment first where feasible.
+  Provision Azure only after a separate authorized deployment step and verified
+  regional quote/quota. Apply the USD 80 cost plan and operating schedule.
+- **P3.3:** Deploy Kafka, MongoDB, one NameNode/two DataNodes with replication 2
+  across nodes. Initialize topics/schema idempotently. No public data-service ports.
+- **P3.4:** Run Spark driver and at least two executor pods, with one executor on
+  each node during the distribution demonstration. Record actual tasks/executors;
+  a `local[2]` JVM does not satisfy this gate.
+- **P3.5:** Implement a raw archiver (proposed `streaming/archive.py`) for source
+  and experiment topics, preserving bytes/keys/headers/coordinates even if invalid.
+  Write checksummed files and publish contiguous committed ranges through a manifest.
+- **P3.6:** Build a real-service integration harness with explicit setup, isolated
+  fixtures, teardown and skip reasons. Add archive crash/restart tests before
+  declaring HDFS a recovery source.
+- **P3.7:** Measure idle/peak CPU, RAM, disk and Kafka lag; set safe retention and
+  batch concurrency. Save preflight, stop/start and deallocation evidence.
+
+**Acceptance:** services survive planned restarts with data intact; raw input can
+be replayed byte-for-byte; archive cutoffs never skip unfinished ranges; duplicate
+files/records are harmless by broker-coordinate identity; two-node executor and
+HDFS placement evidence exists.
+
+**Crash cases:** before file close, after file rename but before manifest commit,
+after commit before checkpoint; corrupt checksum; missing Kafka range; lost node.
+A gap must block cutoff advancement instead of fabricating completeness.
+
+**Handoff:** manifests, image lock, capacity report, volume map, archive format
+fixtures and recovery report. **Rollback:** keep original data/checkpoints and the
+last committed manifest; storage deletion is never the default rollback.
+
+## P4 — Distributed speed layer and hourly products
+
+**Depends on:** P2/P3. **Reuse:** executor-partition writes and guarded revision logic.
+
+Tasks:
+
+- **P4.1:** Integrate shared preprocessing for live and isolated experiment jobs.
+  Retain strict source-envelope checks and raw rejections. Resolve the exact topic
+  dispatch inconsistency.
+- **P4.2:** Persist immutable decisions/receipts and revision state. Update an
+  affected-key input version/dirty marker whenever an input dependency changes.
+- **P4.3:** Compute PM2.5 station/hour products from winning sensor revisions;
+  produce weather variable products, coverage, counts and warnings. Use distributed
+  transformations; never collect the full dataset into driver memory.
+- **P4.4:** Recompute affected keys from complete current facts, then publish only
+  if the dependency version has not changed. Persist explicit unusable/null
+  products. Retry dirty keys after failures.
+- **P4.5:** Add source freshness, processing lag, duplicate/rejection metrics and
+  backpressure controls. Keep archive/speed checkpoints distinct.
+- **P4.6:** Add Spark SQL coursework evidence on real outputs: windows, pivots,
+  joins and partitioning. Separate diagnostic output-mode demonstrations from
+  authoritative correction-aware state.
+
+**Acceptance:** local and Spark semantic outputs match; repeated delivery and
+restart do not change logical counts; null corrections retract means; missing
+weather variables do not invalidate unrelated valid ones; coverage stays within
+[0,1] or is unknown; newer inputs cannot be overwritten by stale recomputation.
+
+**Tests:** partition/order permutations, partial Mongo failure, duplicate offsets,
+late correction, concurrent recompute, source stale/processor fresh and the reverse.
+
+**Handoff:** speed parity report, retry evidence, measured latency and product schema.
+**Boundary:** speed products remain provisional until P5 consistency is proved.
+
+## P5 — Batch rebuild and reconciled serving
+
+**Depends on:** P4 and committed archive support.
+
+Tasks:
+
+- **P5.1:** Implement `streaming/quality_batch.py` using shared rules and a frozen
+  cutoff vector; add a live batch entry point without duplicating semantics.
+- **P5.2:** Rebuild current facts, hourly products and quality summaries from all
+  relevant records at/below the cutoff, resolving revisions before filtering.
+- **P5.3:** Write immutable generation rows, manifest, checksums/counts and
+  validation status; atomically compare-and-swap the active generation pointer.
+- **P5.4:** Implement proposed `database/serving.py` per-key resolution, dirty-key
+  invalidations and read fencing, including weather/catalog dependencies.
+- **P5.5:** Support rule-version rebuilds and isolated quarantine reprocessing.
+  Compare versions side by side before promotion.
+- **P5.6:** Test interrupted publication, concurrent generations, post-cutoff
+  corrections, absent batch rows and retries.
+
+**Acceptance:** speed/batch agree at equivalent input coverage; no double counting;
+a new null correction never reveals an old non-null batch value; failed builds
+leave the previous active generation intact; API-facing reads report stale/
+recomputing status when no complete eligible product exists.
+
+**Handoff:** generation manifest example, resolver test matrix, failure-injection
+report and rule migration procedure. **Rollback:** atomically select a validated
+compatible prior generation only if per-key freshness guards still apply.
+
+## P6 — API and comparison dashboard
+
+**Depends on:** P5 for integrated acceptance; contract/mock work may start earlier.
+
+Tasks:
+
+- **P6.1:** Package a FastAPI service with validated scope/run/window parameters,
+  bounded pagination, health/readiness, sanitized errors and serving resolver use.
+- **P6.2:** Implement station/history/quality/comparison/forecast contract routes
+  from [API/dashboard](api-dashboard.md). Pending forecast availability is explicit.
+- **P6.3:** Build React monitoring, paired comparison, quality drill-down and
+  forecast views. Show missingness, freshness, provisional status and rule versions.
+- **P6.4:** Protect evaluator-only labels and live/experiment boundaries; provide
+  aggregate evaluation reports through a distinct authorized report interface.
+- **P6.5:** Add API tests and browser workflows against seeded integration data.
+
+**Acceptance:** a teammate can distinguish normal/noisy/raw/processed outputs,
+inspect a repair/quarantine example, observe a null correction and batch takeover,
+and see honest empty/error/stale states. No fake forecasts or connected gap lines.
+
+**Handoff:** API schema, UI screenshots from actual seeded flows, accessibility/
+error-state checks and startup guide.
+
+## P7 — Forecasting and noise robustness
+
+**Depends on:** P1 feasibility, P2 quality, P5 stable features.
+
+Tasks:
+
+- **P7.1:** Implement `ml/quality_features.py` and feature snapshots with event time,
+  availability, missingness and data-quality indicators.
+- **P7.2:** Freeze chronological splits, at least 24-hour label separation for
+  24-hour targets, station eligibility and train-only imputation/scaling.
+- **P7.3:** Train persistence and one pooled MLlib GBTRegressor with horizon as an
+  input feature. Persist feature/model versions and artifacts; retain the labeled
+  baseline for serving when validation does not support learned-model promotion.
+- **P7.4:** Evaluate normal features, noisy untreated features where representable,
+  and noisy preprocessed features against the same untouched reference targets.
+- **P7.5:** Publish 1–24-hour predictions with input cutoff, forecast origin,
+  model/rule versions and quality status; add dashboard metrics and comparison.
+- **P7.6:** Run availability/leakage tests and document coverage/sample exclusions.
+
+**Acceptance:** reproducible per-horizon MAE/RMSE/sample counts, persistence
+comparison, fixed reference labels, training-only preprocessing and no future
+weather leakage. Beating persistence is a result to measure, not a guaranteed gate.
+
+If history cannot support valid splits, acquire more data or report the blocker;
+do not claim P7 complete using fabricated history.
+
+**Handoff:** model card, split manifest, feature lineage, metrics and inference example.
+
+## P8 — Integrated assessment release
+
+**Depends on:** P6/P7 and all preceding core gates.
+
+Tasks:
+
+- **P8.1:** Execute the end-to-end use cases on Kubernetes with both data domains.
+- **P8.2:** Benchmark documented sizes/rates and save Spark plans, stages, resource
+  metrics and bottleneck analysis.
+- **P8.3:** Demonstrate collector/outbox, Spark, archive and batch-publication
+  recovery; verify planned stop/deallocate/restart.
+- **P8.4:** Record Azure costs, retained disk/IP charges, operating hours and
+  remaining credit. Export essential artifacts off the cluster.
+- **P8.5:** Finalize runbook commands, environment lock, evidence index and demo
+  presentation against actual implementation.
+
+**Acceptance:** another teammate reproduces the demo from the runbook; every core
+claim points to evidence; no unresolved data-loss, leakage or stale-value revival
+bug remains. Missing course rubric details are explicitly marked for instructor
+confirmation.
+
+**Handoff:** release commit, reproducibility manifest, evidence index, limitations
+and shutdown/retention decision.
+
+## P9 — Optional graph extension
+
+Only after core gates pass and budget/time remain. Build station relationships
+using distance and/or training-window correlations; document edge thresholds and
+missing-data handling. Run GraphFrames algorithms, publish a small interpretable
+output and measure cost. Do not infer causality from correlation, and do not
+install graph infrastructure merely to list another technology.
+
+## Universal definition of done
+
+Every task provides code/config changes, meaningful tests, exact commands,
+observed results, updated owner documentation, known limitations and a bounded
+next task. A failed/skipped dependency is not a pass. Use the
+[agent handoff template](agent-workflow.md) and
+[evaluation matrix](evaluation.md).

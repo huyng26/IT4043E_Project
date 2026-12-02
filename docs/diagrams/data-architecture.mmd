@@ -1,0 +1,15 @@
+flowchart LR
+  Capture[Captured source responses] --> Outbox[Durable collector outbox]
+  Outbox --> Kafka[Live or experiment Kafka]
+  Kafka --> Raw[Immutable raw archive]
+  Raw --> Cutoff[Committed cutoff and frozen context]
+  Kafka --> Decisions[Versioned decisions and receipts]
+  Decisions --> Revisions[Observation revisions and weather vintages]
+  Revisions --> Current[Current facts and dependency journal]
+  Current --> Speed[Complete speed products with invalidations]
+  Cutoff --> Batch[Immutable batch generation]
+  Batch --> Pointer[Validated active-generation pointer]
+  Speed --> Resolve[Version-fenced per-key reads]
+  Pointer --> Resolve
+  Batch --> Features[Availability-aware features]
+  Features --> Model[Versioned model and predictions]

@@ -1,62 +1,83 @@
-# Live source verification
+# Source feasibility and historical evidence
 
-Verification date: **2026-10-20**. The configured scope is the complete global
-OpenAQ catalog, with no country/radius/station cap and all returned parameters.
+This document preserves prior observations without treating them as current
+availability guarantees. P1 must produce a new bounded PM2.5/weather coverage and
+forecast-feasibility report.
 
-The source observations below are historical verification of the earlier
-deployment. The current serving path is collectors → Kafka → Spark → MongoDB,
-with a separate collector-control database; see [pipeline operation](streaming.md).
-On **2026-10-25**, synthetic integration tests against real MongoDB/Kafka/Spark
-verified the new boundary, duplicate/revision handling, rejected-record retention
-and restart from the same Spark checkpoint. This does not reverify live source
-availability or establish usable historical coverage.
+## Historical source verification — 2026-10-20
 
-## OpenAQ
+The earlier deployment verified OpenAQ authentication/global endpoints and
+Open-Meteo requests. A two-page bounded discovery pass stored 43 parameters,
+1,000 stations, 2,809 sensors and 388 source locality labels. It was a partial
+global scan. A later checkpoint recorded more than 8,000 stations, 34,000 sensors
+and 400 detailed observations; those counts are historical, not present state.
 
-Live authentication and global endpoints have been verified. The initial two-page
-bounded discovery pass read the parameter catalog and first location page,
-persisting **43 parameters, 1,000 stations, 2,809 sensors and 388 source locality
-labels**. This was explicitly a partial scan, not a claim of complete global
-coverage. The continuous Docker service resumes later catalog pages and keeps
-latest sweeps/detailed collection running alongside them.
+OpenAQ locality is optional and not a verified administrative city. Missing
+locality did not exclude stations. Latest snapshots were distinct from detailed
+period measurements.
 
-A later observed checkpoint already contained more than 8,000 stations, 34,000
-sensors and 400 detailed measurement observations. Counts continue changing while
-the crawler runs. Query `python -m collectors status` for current counts and the
-last completed catalog generation. Only a completed generation proves that the
-scheduled catalog scan reached its final API page; it does not prove a consistent
-upstream snapshot or complete historical measurement coverage.
+Weather was verified for a Hanoi point and station-derived coordinate mappings
+using `gfs_seamless`. An earlier migration retained 192 weather deliveries and
+their provenance. These counts do not establish continuous historical weather.
 
-Real measurements were written to `measurements`, `measurement_revisions` and
-`latest_measurements`. Snapshots are stored separately in `source_latest`; hourly
-aggregation policy remains PM2.5-only. Deleted/unavailable source metadata can
-return 404 and is retained as a scheduled source error, not fabricated as a station.
+## Historical processing verification — 2026-10-25
 
-OpenAQ `locality` is optional. The stored city count describes source locality
-label groups, not a geocoded administrative city registry. Stations with missing
-locality still participate in inventory and air-quality collection.
+Earlier documentation records synthetic tests against real MongoDB/Kafka/Spark
+for the collector → Kafka → Spark → serving boundary, duplicate/revision behavior,
+rejection retention and same-checkpoint restart.
 
-## Open-Meteo and Kafka
+This is historical manual/integration evidence, not proof that the current unit
+suite automatically exercises real services. It does not verify HDFS, Kubernetes,
+hourly speed products or a complete source history.
 
-Live weather requests have been verified for the original Hanoi test point and
-station-derived global coordinate mappings using the explicit `gfs_seamless`
-model. Original 192 weather deliveries were migrated to v2 without deleting the
-old raw/outbox records. The continuous service stores new modeled weather vintages
-with actual fetch availability and publishes them through Kafka.
+## Historical quality remediation — 2026-11-25
 
-Docker initializes `air_quality_raw`, `weather_raw` and `air_quality_latest`, each
-with three partitions, one replica and seven-day retention. Source-latest snapshots
-have a dedicated topic because their reporting period is unknown.
+An old OpenAQ flag adapter treated `hasFlags: false` as flagged. Re-derivation
+after commit `5bf84c9` reportedly processed 21,477 captured pages into 548,177
+envelopes, with 6,820 genuine flags. A corresponding 3,000-row sample had 234
+usable PM2.5 observations instead of none.
 
-## Verification limits
+A backed-up maintenance operation repaired 541,357 stale unpublished outbox rows.
+Injector-v2 added real unit-alias eligibility. See
+[quality handoff](quality-handoff.md) for historical replay/recovery measurements.
 
-The test suite covers real MongoDB/Kafka, guarded revisions, bounded reads,
-partial-write recovery, source scope, resumable scans, trigger generations and
-exclusive leases. MongoDB's Docker open-file limit was raised to 65,536 after the
-schema workload exposed the previous limit. Services resumed existing volume
-state after recreation.
+Generated files under `data/outputs/` are ignored and may not exist on another
+machine. Verify presence, provenance and checksums before citing or reusing them.
+A catalog/cadence denominator was still missing for the earlier sample.
 
-The configured hourly latest/weather schedules are targets subject to shared API
-quotas and backlog, not a guaranteed hourly refresh of every worldwide sensor.
-Usable 90-day history, source cadence/quality completeness, HDFS archive, Spark
-hourly aggregation and end-to-end serving freshness still require later verification.
+## Required P1 feasibility report
+
+For every selected station/sensor and mapped weather location, record:
+
+- Source IDs, stationary eligibility, coordinates and mapping/model version.
+- Actual first/last observed periods, cadence, supported units and source flags.
+- Expected/received/usable hours, longest gaps and unknown-denominator reasons.
+- Distinct observations versus revisions/duplicate deliveries.
+- Weather variables, valid-time coverage and earliest recorded availability.
+- Requested versus actually acquired history, API backlog and failure reasons.
+- Train/validation/test feasibility for 1–24-hour targets.
+- Snapshot/catalog hashes and licensing/attribution metadata from the sources.
+
+Start with 20–50 stations and a 30-day target, but let measured coverage determine
+the usable sample. More collected rows can mean more pollutants or revisions,
+not more useful PM2.5 history.
+
+## Availability constraints
+
+A configured 90-day history horizon is not evidence of 90 usable days. Current
+weather polling is not a complete historical archive ingestion system.
+Retrospective weather cannot be treated as known at historical forecast origins.
+
+Verify current provider terms, quota and historical-access capabilities for the
+chosen account before acquisition. Existing configured budgets are internal limits,
+not promises from providers.
+
+## Go/no-go decisions
+
+P1 passes only with a reproducible both-domain snapshot and explicit coverage/
+availability limits. Forecast feasibility can remain blocked while other phases
+continue, but P7 cannot pass without a valid real-history evaluation.
+
+If source coverage is inadequate, narrow station scope, extend collection time or
+add a separately documented legitimate historical source. Do not fill the deficit
+with synthetic rows or relabel a retrospective experiment as causal.

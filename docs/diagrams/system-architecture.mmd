@@ -1,0 +1,31 @@
+flowchart TD
+  AQ[OpenAQ PM2.5 and catalog] --> C[Collectors and durable outbox]
+  W[Open-Meteo weather vintages] --> C
+  C --> LK[Live Kafka topics]
+  LK --> LA[Raw archiver]
+  LA --> OR[Immutable original HDFS archive]
+  LK --> LS[Live speed processor]
+  OR --> F[Frozen multisource snapshot and catalog]
+  F --> N[Normal replay]
+  F --> I[Seeded noise injector]
+  I --> X[Noisy replay]
+  I -. evaluator-only labels .-> M[Private experiment manifest]
+  N --> EK[Isolated experiment Kafka topics]
+  X --> EK
+  EK --> EA[Raw archiver]
+  EA --> ER[Experiment HDFS archive]
+  EK --> ES[Experiment speed processor]
+  OR --> B[Batch rebuild at committed cutoff]
+  ER --> B
+  LS --> S[Speed facts and products]
+  ES --> S
+  B --> G[Immutable batch generations]
+  S --> R[Per-key serving resolver]
+  G --> R
+  R --> API[FastAPI]
+  API --> UI[React monitoring and comparison]
+  G --> ML[MLlib features and forecasts]
+  ML --> API
+  M --> E[Evaluator]
+  G --> E
+  S --> E
