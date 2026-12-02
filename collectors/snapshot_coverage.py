@@ -14,6 +14,7 @@ from streaming.quality.coverage import (
 )
 
 HOUR = timedelta(hours=1)
+REPORT_SCHEMA_VERSION = 1
 
 
 @dataclass
@@ -146,3 +147,37 @@ def weather_coverage(envelopes, mappings, *, start, end, usable_pm25_hours):
             "pm25_hours_with_nonnull_weather_as_of_hour_end": len(pm25 & nonnull_hours),
         })
     return report
+
+
+def snapshot_coverage(snapshot):
+    """Build a deterministic JSON report from one verified snapshot."""
+    metadata = snapshot.manifest["metadata"]
+    start = utc_time(metadata["window_start"], "window_start")
+    end = utc_time(metadata["window_end"], "window_end")
+    pm25 = pm25_coverage((row for _, row in snapshot.envelopes(topic="air_quality_raw")),
+                         snapshot.catalog, start=start, end=end)
+    weather = weather_coverage((row for _, row in snapshot.envelopes(topic="weather_raw")),
+                               snapshot.mappings, start=start, end=end,
+                               usable_pm25_hours=pm25.usable_station_hours)
+    histories = []
+    for station, hours in sorted(pm25.usable_station_hours.items()):
+        first = min(hours) if hours else None
+        last = max(hours) if hours else None
+        histories.append({
+            "station_id": station,
+            "usable_pm25_hours": len(hours),
+            "first_usable_pm25_hour": timestamp(first) if first is not None else None,
+            "last_usable_pm25_hour": timestamp(last) if last is not None else None,
+            "span_hours": (last - first) // HOUR + 1 if first is not None else 0,
+        })
+    return {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "snapshot_id": snapshot.manifest["snapshot_id"],
+        "window_start": timestamp(start),
+        "window_end": timestamp(end),
+        "selection_criteria": metadata["selection_criteria"],
+        "availability_limitations": metadata["availability_limitations"],
+        "pm25": pm25.report,
+        "weather": weather,
+        "station_histories": histories,
+    }

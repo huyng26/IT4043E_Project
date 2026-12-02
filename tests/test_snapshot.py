@@ -382,6 +382,30 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("Traceback", failed.stderr)
         self.assertFalse((self.root / "failed").exists())
 
+    def test_cli_coverage_reports_verified_missingness_and_weather_availability(self):
+        manifest = self.export()
+        path = self.root / "snapshot"
+        args = [sys.executable, "-m", "collectors.snapshot", "coverage", str(path), "--expected-snapshot-id"]
+        result = subprocess.run([*args, manifest["snapshot_id"]], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["snapshot_id"], manifest["snapshot_id"])
+        self.assertEqual(report["availability_limitations"], self.metadata["availability_limitations"])
+        self.assertIsNone(report["pm25"]["sensors"][0]["expected_sensor_hours"])
+        self.assertEqual(report["station_histories"][0]["usable_pm25_hours"], 1)
+        self.assertEqual(report["weather"][0]["weather_available_as_of_hour_end"], 0)
+        self.assertEqual(report["weather"][0]["weather_fetched_only_after_hour_end"], 1)
+        again = subprocess.run([*args, manifest["snapshot_id"]], capture_output=True, text=True)
+        self.assertEqual(again.stdout, result.stdout)
+
+        wrong_id = subprocess.run([*args, "0" * 64], capture_output=True, text=True)
+        self.assertEqual((wrong_id.returncode, wrong_id.stdout), (2, ""))
+        self.assertIn("trusted", wrong_id.stderr)
+        (path / "catalog.json").write_bytes(b"{}\n")
+        invalid = subprocess.run([*args, manifest["snapshot_id"]], capture_output=True, text=True)
+        self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
+        self.assertIn("checksum mismatch: catalog.json", invalid.stderr)
+
 
 class SnapshotRowTests(unittest.TestCase):
     def test_arbitrary_payload_and_key_bytes_round_trip_at_transport_boundary(self):

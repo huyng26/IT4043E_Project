@@ -384,10 +384,11 @@ class SnapshotContents:
     catalog: dict
     mappings: dict
 
-    def envelopes(self):
+    def envelopes(self, *, topic=None):
         """Yield the original topic and a decoded copy of each source envelope."""
         for row in self.rows:
-            yield row["original_topic"], _json(validate_row(row))
+            if topic is None or row["original_topic"] == topic:
+                yield row["original_topic"], _json(validate_row(row))
 
 
 def load_snapshot_contents(path, *, expected_snapshot_id=None, max_records=DEFAULT_MAX_RECORDS):
@@ -473,16 +474,15 @@ def main(argv=None):
     for field in ("catalog", "mappings", "metadata", "output"):
         export.add_argument("--" + field, type=Path, required=True)
     verify = commands.add_parser("verify", help="verify all files and source/context contracts")
-    verify.add_argument("snapshot", type=Path)
-    verify.add_argument("--expected-snapshot-id", help="trusted content ID from the export")
-    for command in (export, verify):
+    coverage = commands.add_parser("coverage", help="report PM2.5 coverage and weather availability")
+    for command in (verify, coverage):
+        command.add_argument("snapshot", type=Path)
+        command.add_argument("--expected-snapshot-id", help="trusted content ID from the export")
+    for command in (export, verify, coverage):
         command.add_argument("--max-records", type=int, default=DEFAULT_MAX_RECORDS)
     args = parser.parse_args(argv)
     try:
-        if args.command == "verify":
-            manifest, _ = load_snapshot(args.snapshot, expected_snapshot_id=args.expected_snapshot_id,
-                                        max_records=args.max_records)
-        else:
+        if args.command == "export":
             if args.outbox_jsonl:
                 if not args.namespace:
                     raise ValueError("--outbox-jsonl requires --namespace")
@@ -492,15 +492,24 @@ def main(argv=None):
                 if args.namespace or args.kafka_cluster:
                     raise ValueError("--namespace/--kafka-cluster apply only to --outbox-jsonl")
                 records = _read_jsonl(args.records)
-            manifest = export_snapshot(
+            result = export_snapshot(
                 records, args.output, catalog=_json(args.catalog.read_bytes()),
                 mappings=_json(args.mappings.read_bytes()), metadata=_json(args.metadata.read_bytes()),
                 max_records=args.max_records,
             )
+        else:
+            snapshot = load_snapshot_contents(args.snapshot, expected_snapshot_id=args.expected_snapshot_id,
+                                              max_records=args.max_records)
+            if args.command == "coverage":
+                from collectors.snapshot_coverage import snapshot_coverage
+
+                result = snapshot_coverage(snapshot)
+            else:
+                result = snapshot.manifest
     except (ValueError, KeyError, TypeError, OSError, UnicodeError, OverflowError) as error:
         print(f"snapshot: {error}", file=sys.stderr)
         return 2
-    print(canonical_json(manifest))
+    print(canonical_json(result))
     return 0
 
 
