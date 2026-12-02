@@ -731,6 +731,23 @@ class HistoryAndMonitoringTests(unittest.TestCase):
             self.assertIn(f"job_name: {job}", config)
         self.yaml.safe_load(config)
 
+    def test_serving_readiness_panel_compares_deployments_without_filling_gaps(self):
+        dashboard = json.loads((MONITORING / "urban-air.json").read_text())
+        panels = dashboard["panels"]
+        (serving,) = [p for p in panels if p["title"] == "Serving readiness"]
+        self.assertEqual(len({p["id"] for p in panels}), len(panels))
+        self.assertEqual(serving["datasource"]["uid"], "prometheus")
+        self.assertIs(serving["fieldConfig"]["defaults"]["custom"]["spanNulls"], False)
+
+        selector = '{job="kube-state-metrics",namespace="urban-air",deployment=~"api|dashboard"}'
+        series = {target["legendFormat"]: target["expr"] for target in serving["targets"]}
+        self.assertEqual(series, {
+            "{{deployment}} ready": "kube_deployment_status_replicas_ready" + selector,
+            "{{deployment}} desired": "kube_deployment_spec_replicas" + selector,
+        })
+        for name in ("api", "dashboard"):
+            self.assertEqual(self.main_workloads[name]["kind"], "Deployment")
+
     def test_monitoring_fits_the_headroom_and_its_requests_are_reported(self):
         cpu = request = limit = 0.0
         rows = []
