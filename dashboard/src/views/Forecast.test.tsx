@@ -56,6 +56,8 @@ describe("forecast predictions", () => {
     expect(table.getByText("0")).toBeTruthy();
     expect(table.getByText("Unavailable")).toBeTruthy();
     expect(table.getByText("Stale")).toBeTruthy();
+    expect(table.getAllByRole("row")).toHaveLength(25); // Header and all 24 horizons.
+    expect(table.getAllByText("Not published")).toHaveLength(21);
     expect(screen.getByText("Input data cutoff").parentElement?.textContent).toContain("12:00 UTC");
     expect(chart.querySelectorAll(".segment")).toHaveLength(0);
     expect(chart.querySelectorAll("rect.gap")).toHaveLength(2);
