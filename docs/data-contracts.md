@@ -60,7 +60,11 @@ identity includes values/units/provider content. Vintage identity also preserves
 availability. Use `available_before=forecast_origin` for causal feature selection.
 Never turn a retrospective fetch into a historic forecast vintage.
 
-## Frozen snapshot v1 — target P1
+## Frozen snapshot v1 — P1.3/P1.4 contract
+
+Implementation owner: the `collectors/snapshot.py` feature branch. This format
+is independent of wrapper v1/v2; the legacy replay builder continues to consume
+plain PM2.5 envelopes. Snapshot tooling does not add weather quality processing.
 
 Store immutable files and a small manifest:
 
@@ -87,7 +91,9 @@ Each records.jsonl row contains:
 The manifest records byte-level file hashes, source cutoff/window, record counts
 per topic, schema/code versions, catalog/mapping hashes, stationary/cadence policy,
 availability limitations and selection criteria. Define canonical row ordering:
-topic then durable source reference; preserve this order in record numbers.
+topic then canonical JSON of the durable source reference; preserve this order
+in record numbers. Canonical JSON means `models.canonical_json` encoded as UTF-8,
+with one LF after each row and each context/manifest file.
 A snapshot ID is derived from its content manifest excluding the ID itself.
 Hash records.jsonl bytes separately to avoid circular hashing.
 
@@ -100,6 +106,70 @@ detailed period observations in the paired experiment.
 Existing plain-envelope PM2.5 JSONL stays supported by the legacy builder.
 Conversion to multisource format is explicit and records its origin; the old
 builder must not silently interpret a new row as a source envelope.
+
+### Snapshot serialization and validation
+
+The row has exactly the fields listed above. Base64 uses the canonical padded
+standard alphabet. `source_ref` has exactly `kind`, `namespace`, `id`, `index`
+and `kafka`. `kind` is `outbox` or `capture`; namespace and ID are nonempty
+strings identifying a frozen source export. Capture index is a zero-based
+envelope index within the capture; outbox index is null. Kafka is null when
+unrecorded, otherwise exactly `{cluster, topic, partition, offset}`; cluster can
+be null when unknown, partition/offset are nonnegative integers and topic must
+match `original_topic`. No zero coordinates are invented for unpublished rows.
+`captured_at` is the known source-fetch timestamp, or null if unavailable; keep
+the original text and UTC precision. Outbox export uses envelope `collected_at`.
+
+An outbox object is serialized with the same canonical serializer as
+`streaming.kafka.KafkaManager`; this recreates publisher input, not a claim that
+the broker bytes were read. Capture input must already contain exact envelope
+bytes. Raw HTTP response bodies require explicit adapter regeneration and cannot
+be passed off as unchanged source envelopes. Export never calls source APIs,
+re-derives envelopes, fills identity hashes, or repairs source content. Baseline
+snapshot export requires valid source-v1 envelopes with matching existing
+identity/revision/vintage hashes. Null, negative and source-flagged values remain
+representable. Malformed raw bytes belong to the future raw archive, not this
+validated baseline format. Export requires both topics; it does not filter inputs
+or silently drop unsupported topics/pollutants.
+
+Catalog uses the existing coverage schema v1 (`sensors` with station/sensor IDs,
+expected period seconds, active-from/to). Every included PM2.5 sensor must be in
+it. Cadence can be null; it must never be inferred from successful deliveries.
+Station-weather context has exactly `schema_version=1` and `mappings`, a list
+of `{station_id, location_id, model}`. A station/model maps to one location;
+all mapped stations must exist in the catalog. Each included station and every
+weather row's station/location/model must have a mapping. Freeze catalog sensors
+by station/sensor order and mappings by station/model/location order. These are
+declared context, not proof of source stationarity or historical coverage.
+
+Manifest fields are exactly `schema_version=1`, `snapshot_id`, `metadata`,
+`files`, `record_counts`, `input_record_count`, `duplicate_source_records`,
+`kafka_coordinates_missing`, and `weather_availability`. Files are exactly the
+three data/context names above, with byte count and SHA-256 for each.
+`snapshot_id` is SHA-256 of canonical JSON of all other manifest fields, without
+a trailing LF. A trusted copy of this ID can pin import against replacement of
+both data and manifest; internal checksums alone are not authenticity proof.
+
+Metadata has exactly `code_version` (40-character Git SHA), `catalog_version`,
+`mapping_version`, `window_start`, `window_end`, `source_cutoff`,
+`selection_criteria`, `stationary_policy`, `cadence_policy`, and
+`availability_limitations`. Version/policy strings are nonempty, the window is
+aware and increasing, source cutoff is `{kind, reference}` with nonempty strings,
+and availability limitations is a list of nonempty strings. All are supplied
+explicitly; export does not read a clock or derive metadata from current Git.
+The window describes intended analysis, not a filter or completeness assertion;
+revisions and weather vintages outside it can remain necessary context.
+
+Weather availability reports fetch-basis counts, records with valid time before
+availability (retrospective), and unknown issue-time counts. Preserve original
+availability/issue times. These counts are not a forecast-feasibility verdict.
+Duplicate source references with identical row content collapse; conflicting
+content is an error. Distinct durable references remain distinct deliveries even
+when payload bytes match. Inputs are bounded explicitly (default 100,000 records)
+and overflow fails rather than truncating. Publication creates a new directory
+and writes manifest last; existing destinations are never overwritten. Import
+checks file hashes, pinned ID when supplied, schemas, ordering, indices, source
+hashes, both domains and catalog/mapping completeness again.
 
 ## Paired experiment transport v2 — target P1/P2
 
