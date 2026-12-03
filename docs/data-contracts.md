@@ -1,7 +1,8 @@
 # Data contracts
 
 **Ownership:** source semantics live in `models.py` and
-`streaming/measurements.py`; quality transport/decisions in
+`streaming/measurements.py`; pure weather source validation in
+`streaming/source_contracts.py`; quality transport/decisions in
 `streaming/quality/contracts.py`. This document distinguishes existing contracts
 from proposed extensions. P1/P2 must implement and test the extensions before use.
 
@@ -163,8 +164,10 @@ revisions and weather vintages outside it can remain necessary context.
 Weather availability reports fetch-basis counts, records with valid time before
 availability (retrospective), and unknown issue-time counts. Preserve original
 availability/issue times. These counts are not a forecast-feasibility verdict.
-Duplicate source references with identical row content collapse; conflicting
-content is an error. Distinct durable references remain distinct deliveries even
+Durable identity is `(kind, namespace, id, index)`, independent of topic or broker
+metadata. Duplicate source identities with identical row content collapse;
+conflicting content, topics or coordinates are an error. Distinct durable
+references remain distinct deliveries even
 when payload bytes match. Inputs are bounded explicitly (default 100,000 records)
 and overflow fails rather than truncating. Publication creates a new directory
 and writes manifest last; existing destinations are never overwritten. Import
