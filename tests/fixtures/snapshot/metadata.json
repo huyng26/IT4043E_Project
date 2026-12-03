@@ -1,0 +1,18 @@
+{
+  "code_version": "df2565d6e13d1c5c935ee9dfde9b6a0ab0e8a478",
+  "catalog_version": "synthetic-catalog-v1",
+  "mapping_version": "synthetic-mapping-v1",
+  "window_start": "2026-01-01T00:00:00Z",
+  "window_end": "2026-01-02T00:00:00Z",
+  "source_cutoff": {
+    "kind": "frozen_outbox_export",
+    "reference": "tests/fixtures/snapshot/outbox.jsonl"
+  },
+  "selection_criteria": "Synthetic source-contract fixture: station openaq:7, sensor 42. Not real training history.",
+  "stationary_policy": "Synthetic stationary station; actual source eligibility is unverified.",
+  "cadence_policy": "Unknown cadence; do not infer completeness from the one delivered hour.",
+  "availability_limitations": [
+    "Historical weather was fetched retrospectively; issue time is unknown.",
+    "No broker coordinates were captured."
+  ]
+}

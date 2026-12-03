@@ -1,13 +1,14 @@
 # Current implementation
 
-Reviewed against the repository on 2026-12-02. This is an implementation inventory,
+Reviewed against the repository on 2026-12-03. This is an implementation inventory,
 not a claim that external services are currently running.
 
 ## Capability map
 
 | Area | Existing code | Remaining work |
 | --- | --- | --- |
-| Collection | `collectors/`: OpenAQ global discovery/latest/detail/history; independent Open-Meteo polling | Bounded profile, multisource snapshot, coverage proof |
+| Collection | `collectors/`: OpenAQ global discovery/latest/detail/history; independent Open-Meteo polling | Bounded profile, real multisource snapshot, coverage proof |
+| Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter and wrapper v2 |
 | Reliability | Durable jobs, leases, API budgets, captured responses, cursors, ACK-driven outbox | Automated Kubernetes recovery evidence |
 | Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility and distributed quality-aware aggregation |
 | Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | HDFS archive and hourly speed products |
@@ -44,6 +45,13 @@ Quality wrapper v1 supports only `air_quality_raw`. The CLI permits a topic
 prefix but the dispatcher matches the exact `quality_replay_raw` topic; adding
 topics needs coordinated validation and dispatch changes.
 
+Snapshot v1 accepts both `air_quality_raw` and `weather_raw` as validated frozen
+baseline inputs. Its byte-level row wrapper preserves exact envelope/key bytes;
+source hashes are required at export/import. This is separate from the quality
+wrapper version and does not implement weather cleaning. The pure weather source
+validator lives in `streaming/source_contracts.py` and remains available from
+`streaming.processing`; its live behavior is unchanged.
+
 Source envelope v1, serving MongoDB schema v2 and quality wrapper/schema v1 are
 different version domains. Quality Spark stores decisions and receipts, not a
 completed hourly speed product. API and ML placeholders are not runnable product
@@ -53,6 +61,17 @@ Most service behavior is unit-tested using fakes. Do not claim a real integratio
 suite merely because documentation mentions an environment toggle.
 
 ## Evidence and working-tree boundary
+
+Verification for the P1.3/P1.4 snapshot slice on 2026-12-03:
+
+- `.venv/bin/python -m unittest discover -s tests -v`: 207 tests passed, no skips.
+- Minimal `python3` suite: 175 discovered, 158 passed, 17 optional-dependency skips.
+- Two independent synthetic exports were byte-identical; pinned-ID verification
+  and the original strict replay passed.
+
+See the [snapshot handoff](evidence/p1-snapshot-handoff.md) for commands, hashes,
+tested commit, limitations and the next bounded task. No real-service or source
+API integration was run for this feature.
 
 Verification during this documentation update on 2026-12-02:
 
@@ -70,8 +89,15 @@ Historical Compose experiments are described in
 [quality handoff](quality-handoff.md); they do not prove Kubernetes, weather
 quality, HDFS, batch reconciliation or forecasting.
 
-Before this documentation work, `tests/.gitkeep` and `tests/test_replay.py` were
-already deleted in the working tree. They are unrelated changes and are preserved.
+The previous 2026-12-02 documentation update recorded pre-existing deletions of
+`tests/.gitkeep` and `tests/test_replay.py`. The working tree at the start of the
+2026-12-03 baseline was clean; this feature does not restore those old files.
 
-Next: execute P0, then the frozen multisource contract and paired-quality work in
-P1/P2 of the [phase plan](implementation-plan.md).
+New synthetic snapshot fixtures are in `tests/fixtures/snapshot/`; they are not
+source-history evidence. P0 baseline evidence was recorded on the separate
+`chore/p0-baseline-contracts` branch (`888117f`). This feature branch starts from
+the same main commit independently; neither branch has been merged.
+
+Next: P1.1 bounded acquisition, P1.2/P1.6 coverage and forecast feasibility, then
+P1.5 wrapper-v2 dispatch and the paired-quality work in P2 of the
+[phase plan](implementation-plan.md). The full P1 gate remains open.
