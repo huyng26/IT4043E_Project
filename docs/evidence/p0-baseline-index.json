@@ -1,0 +1,123 @@
+{
+  "phase": "P0",
+  "commit": "df2565d6e13d1c5c935ee9dfde9b6a0ab0e8a478",
+  "dirty_tree": "",
+  "python": "3.12.16 (main, Oct 29 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+  "platform": "Linux x86_64; glibc 2.43",
+  "artifacts": {
+    "tests": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "started_at": "2026-12-03T02:19:46.976659+00:00",
+      "finished_at": "2026-12-03T02:19:50.390351+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/tests.txt",
+      "sha256": "ef59e9df5eaa16c3983a5c51c08027c61dfab75b695f34c801b8f9fdc0d28134"
+    },
+    "replay": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "streaming.replay",
+        "--strict",
+        "data/sample_measurements.jsonl"
+      ],
+      "started_at": "2026-12-03T02:19:50.390491+00:00",
+      "finished_at": "2026-12-03T02:19:50.451274+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/replay.txt",
+      "sha256": "214e393926bee0ff5b071594c48519d092b6116dc3342bd024d90fdfda482d2c"
+    },
+    "dependencies": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pip",
+        "list",
+        "--format=freeze"
+      ],
+      "started_at": "2026-12-03T02:19:50.451319+00:00",
+      "finished_at": "2026-12-03T02:19:50.680731+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/dependencies.txt",
+      "sha256": "7860e2e7fe6557a19d48f8138a63ec59a22ab9ff1d83d04ea78cc1b8e087bcc8"
+    },
+    "collectors-help": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "collectors",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:19:50.680769+00:00",
+      "finished_at": "2026-12-03T02:19:50.932623+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/collectors-help.txt",
+      "sha256": "f15e71785f24144e2a72e976a086ec88eec68d7ed86d49656cff20a929e6c795"
+    },
+    "regenerate-help": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "collectors.regenerate",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:19:50.932654+00:00",
+      "finished_at": "2026-12-03T02:19:51.118041+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/regenerate-help.txt",
+      "sha256": "5d7a2116fc2548bfd925c0b31ca5f81bcd49ded07845798fd8772455b4701445"
+    },
+    "quality-replay-help": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "streaming.quality_replay",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:19:51.118081+00:00",
+      "finished_at": "2026-12-03T02:19:51.189519+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/quality-replay-help.txt",
+      "sha256": "8d28c119a5b634489eeffa3dd928d24d3bce8a4319b52a2f8db35e1e4b23352f"
+    },
+    "quality-evaluation-help": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "streaming.quality_evaluation",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:19:51.189551+00:00",
+      "finished_at": "2026-12-03T02:19:51.260634+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/quality-evaluation-help.txt",
+      "sha256": "37c11f3664558f391624273e265775bbae4e9cae1bcf991777a070c72bfb7048"
+    },
+    "quality-spark-help": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "streaming.quality_spark",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:19:51.260677+00:00",
+      "finished_at": "2026-12-03T02:19:51.449304+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p0/2026-12-03-baseline/quality-spark-help.txt",
+      "sha256": "90c6c61520325216d78821ab824144d67e181098057784f613b9c5da7807dfc0"
+    }
+  },
+  "inputs": {
+    "config/collectors.json": "522f00343fe7e6e81944e27b2de8e815b4a28833919cee1dca87b82198a3b54c",
+    "config/quality.example.json": "19d418d4436a82fc788e356ff54c6ecb08b198233f411164628471eecad9f357",
+    "data/sample_measurements.jsonl": "d55cb75fd9bdd56f20a68e5bf4c17642c75a98104c0dea693fdd39a44102bc33"
+  }
+}
