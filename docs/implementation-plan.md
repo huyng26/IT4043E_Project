@@ -122,6 +122,12 @@ v2 fixtures, selected scope and forecast feasibility decision.
 
 ## P2 — Noise and shared preprocessing for both domains
 
+**Implementation progress:** a local slice of P2.1–P2.7 (plus the P1.5 wrapper
+v2 it needs) exists on synthetic snapshots: `streaming/quality_paired.py`,
+`rules-v2`, `injector-v3-multisource`, `warnings-v1` and the paired evaluator.
+See the [P2 handoff](evidence/p2-paired-quality-handoff.md). The P2 gate stays
+open until it runs on a real frozen P1 snapshot.
+
 **Depends on:** P1. **Reuse:** seeded PM2.5 injector, coverage arithmetic, rules,
 local runner, independent evaluator and anti-label-leak tests.
 

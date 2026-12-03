@@ -12,9 +12,10 @@ from proposed extensions. P1/P2 must implement and test the extensions before us
 | --- | --- | --- |
 | Source envelope | v1 | Preserve; no silent rewrite of source IDs |
 | Serving MongoDB | v2 | Add separately versioned product/generation collections |
-| Quality wrapper/decision/manifest | v1 | v2 for multisource paired experiments |
-| Rules | rules-v1 | rules-v2 for shared PM2.5/weather policy |
-| Injector | injector-v1, injector-v2 | New multisource version; keep both historical versions reproducible |
+| Quality wrapper/decision/manifest | v1 | v2 implemented locally (`streaming/quality/contracts_v2.py`); Kafka/Spark dispatch pending |
+| Rules | rules-v1 | rules-v2 implemented (`streaming/quality/rules_v2.py`); rules-v1 unchanged |
+| Injector | injector-v1, injector-v2 | injector-v3-multisource implemented (`streaming/quality_paired.py`); v1/v2 unchanged |
+| Warnings | — | warnings-v1 (`streaming/quality/warnings.py`), advisory only |
 | Frozen snapshot | Existing PM2.5 envelope JSONL | Explicit multisource snapshot format v1 |
 | Product/API | Not implemented | Initial versioned contracts in P4–P6 |
 
@@ -174,7 +175,11 @@ and writes manifest last; existing destinations are never overwritten. Import
 checks file hashes, pinned ID when supplied, schemas, ordering, indices, source
 hashes, both domains and catalog/mapping completeness again.
 
-## Paired experiment transport v2 — target P1/P2
+## Paired experiment transport v2 — implemented locally (P1.5/P2)
+
+`streaming/quality/contracts_v2.py` implements the fields below. Snapshot
+`record_number` is zero-based, so v2 `source_record_ref.record_number` is a
+nonnegative integer (v1 stays positive). Publishing and Spark dispatch remain P4.1.
 
 Keep existing `quality_replay_raw` and wrapper v1 for compatibility. Proposed new
 topics are `quality_replay_normal` and `quality_replay_noisy`. Initialize and
@@ -233,7 +238,15 @@ vintage in experiment scope. Preserve or advance availability according to the
 scenario; never backdate it. A PM2.5 correction retains observation identity and
 advances collection/ingestion chronology coherently.
 
-## Decision v2 — target P2
+## Decision v2 — implemented locally (P2)
+
+Fields: `schema_version=2`, `rule_version`, `domain` (`pm25`/`weather`),
+`disposition`, `reason`, `detail`, `received_sha256`, `identity`, `timestamps`,
+`pm25`, `weather`, `quality_flags`, `usable`, `repair_actions`, `warnings`.
+A weather decision's `weather.variables` map holds `received_value/unit`,
+`canonical_value/unit`, `quality_flags`, `repair_actions` and `usable` per
+variable; the record is usable when at least one variable is. Record-level
+weather flags are `<variable>:<flag>`. Quarantine has null identity/values.
 
 Common fields: schema/rule version, domain, disposition, reason, received hash,
 trusted identity (nullable), repairs, warnings, input timestamps and lineage.
