@@ -16,6 +16,7 @@ a serving layer selects consistent results. Both paths use shared quality rules.
 | Components and data flow | [Architecture](docs/architecture.md) |
 | User workflows | [Use cases](docs/use-cases.md) |
 | Implement the next slice | [Phase plan](docs/implementation-plan.md) |
+| Start a feature (branches, tests, PRs) | [Contributing](CONTRIBUTE.md) |
 | Assign work to a coding agent | [Agent workflow](docs/agent-workflow.md) |
 | Find contracts and runbooks | [Documentation index](docs/README.md) |
 
