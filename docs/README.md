@@ -35,6 +35,7 @@ implementation contract.
 | [Operations](operations.md) | Startup, shutdown and recovery |
 | [Evaluation](evaluation.md) | Tests, metrics and coursework evidence |
 | [Source feasibility](source-feasibility.md) | Historical observations and new data gates |
+| [Snapshot handoff](evidence/p1-snapshot-handoff.md) | P1.3/P1.4 local tooling, tests, hashes and remaining gates |
 | [Diagrams](diagrams/README.md) | Canonical diagrams and worked examples |
 | [Presentations](presentations/README.md) | Slide migration and demo storyboard |
 

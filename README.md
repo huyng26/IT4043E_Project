@@ -21,7 +21,8 @@ a serving layer selects consistent results. Both paths use shared quality rules.
 
 **Implemented:** collectors, durable collection state/outbox, Kafka publication,
 live Spark-to-MongoDB fact projection, and a PM2.5 quality experiment runnable
-locally or through Compose.
+locally or through Compose. Multisource snapshot export/import is available for
+frozen inputs; see the [snapshot guide](docs/collectors.md#frozen-multisource-snapshots--p13p14).
 
 **Pending:** weather quality experiments, Kubernetes, HDFS archive, distributed
 hourly aggregation, batch reconciliation, product API/dashboard and forecasting.
