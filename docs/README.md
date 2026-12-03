@@ -6,8 +6,8 @@ implementation contract.
 ## Reading paths
 
 - New teammate: current state → system design → architecture → use cases.
-- Coding agent: current state → assigned phase → relevant contracts → agent
-  workflow → affected source and tests.
+- Coding agent: [contributing guide](../CONTRIBUTE.md) → current state → assigned
+  phase → relevant contracts → agent workflow → affected source and tests.
 - Demo operator: deployment → operations → evaluation.
 - Quality/ML contributor: data contracts → data quality → batch serving → forecasting.
 
