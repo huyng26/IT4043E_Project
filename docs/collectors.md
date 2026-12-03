@@ -1,7 +1,9 @@
 # Collection and source operation
 
 **Implemented:** global OpenAQ collection and independent Open-Meteo polling.
-**Target P1:** a bounded deployment profile and a reproducible multisource snapshot.
+**Implemented P1.3/P1.4 tooling:** bounded, deterministic multisource snapshot
+export/import from frozen outbox objects or captured envelope bytes.
+**Target P1:** a bounded deployment profile and a verified real-source snapshot.
 The current `scope: global` configuration does not yet implement a station cap.
 
 ## Ownership and flow
@@ -136,7 +138,65 @@ rows. It requires stopping writers, a verified backup, a dry run and an explicit
 maintenance decision. It is not a normal setup step. Historical repair results
 are in [source feasibility](source-feasibility.md).
 
-## Target bounded profile and snapshot
+## Frozen multisource snapshots — P1.3/P1.4
+
+`collectors.snapshot` works with the Python standard library and never contacts
+MongoDB, Kafka or the source APIs. It freezes an already selected input export,
+catalog, station-weather mappings and explicit metadata. The
+[snapshot v1 contract](data-contracts.md#frozen-snapshot-v1--p13p14-contract)
+defines fields, ordering, content ID and integrity checks.
+
+This runnable example uses **synthetic contract fixtures**, not real history:
+
+```sh
+python3 -m collectors.snapshot export \
+  --outbox-jsonl tests/fixtures/snapshot/outbox.jsonl \
+  --namespace synthetic-fixture \
+  --catalog tests/fixtures/snapshot/catalog.json \
+  --mappings tests/fixtures/snapshot/station-weather.json \
+  --metadata tests/fixtures/snapshot/metadata.json \
+  --output data/outputs/snapshots/synthetic-v1
+python3 -m collectors.snapshot verify data/outputs/snapshots/synthetic-v1
+```
+
+Export prints the manifest with its `snapshot_id`. Retain that trusted ID outside
+the snapshot and pass `--expected-snapshot-id ID` to `verify` to detect replacement
+of the entire snapshot/manifest. Every export needs a new destination; existing
+directories, including empty directories, are rejected. Validation failures exit
+2 and do not publish a manifest. A hard interruption can leave an incomplete
+directory; import requires the final manifest and verifies all files.
+
+The outbox input is plain JSONL objects containing at least `_id`, `topic`, `key`
+and `envelope`, optionally `broker` with topic/partition/offset. BSON Extended JSON
+wrappers are not accepted for these fields. First freeze the selected database
+export with writers stopped or an equivalent database snapshot; this tool does
+not claim a live Mongo cursor is immutable. It uses the publisher's existing
+canonical JSON serialization, preserving envelope content and original times.
+Known broker coordinates are retained; cluster identity is optional through
+`--kafka-cluster`. Unrecorded coordinates and unknown cluster identity stay null.
+The namespace must identify the durable frozen input, not the output directory.
+
+For previously captured **envelope bytes**, pass `--records PATH` instead. Each
+line must have the snapshot-v1 row shape, including canonical base64 payload/key,
+checksum and capture reference. Input record numbers are validated then assigned
+in canonical order on export. `captured_at` can be null when unknown. A raw HTTP
+response body is not an envelope: adapter regeneration is a separate, explicitly
+labeled operation and must not be described as unchanged broker bytes.
+
+Both domains and complete selected catalog/mapping context are required. Source
+hashes are checked without repair; genuine null/negative/flagged values are
+retained. Identical duplicate durable records collapse, conflicts fail, and
+distinct deliveries retain their provenance. Default bound is 100,000 input
+records, including duplicates; `--max-records N` changes it explicitly. Overflow
+fails without truncation. This local tool holds bounded inputs in memory and is
+not the distributed HDFS archive exporter planned in P3.
+
+The manifest reports weather fetch basis, retrospective valid times and unknown
+issue times. Catalog cadence can remain unknown; these tools neither infer full
+coverage nor decide forecasting feasibility. Rules-v1 and wrapper-v1 remain
+unchanged; do not pass the new `records.jsonl` directly to the legacy PM2.5 builder.
+
+## Target bounded profile and real-data acceptance
 
 P1 adds validated selected station/sensor IDs, stationary eligibility, PM2.5
 period/unit policy, history bounds and weather mapping selection while preserving
@@ -144,8 +204,9 @@ the global mode. Report excluded/backlogged stations and incomplete coverage.
 
 Freeze both domains, catalog/cadence and mapping versions using
 [data contracts](data-contracts.md). Before HDFS exists, export captured/outbox
-envelopes; later export from a committed archive cutoff. Do not backdate historical
-weather availability or assume that a 90-day setting yielded 90 usable days.
+envelopes using the tooling above; later export from a committed archive cutoff.
+Do not backdate historical weather availability or assume that a 90-day setting
+yielded 90 usable days.
 
 ## Verification
 
