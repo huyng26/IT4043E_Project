@@ -1,0 +1,196 @@
+{
+  "phase": "P1.3/P1.4 local snapshot tooling",
+  "commit": "e9c72b413795d71f1b2a4d4d908b4a429e429edf",
+  "working_tree": [
+    " M README.md",
+    " M docs/collectors.md",
+    " M docs/current-state.md",
+    " M docs/implementation-plan.md"
+  ],
+  "python_collectors": "3.12.16",
+  "python_minimal": "Python 3.12.16",
+  "platform": "Linux x86_64",
+  "artifacts": {
+    "tests-collectors": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "started_at": "2026-12-03T02:31:11.033310+00:00",
+      "finished_at": "2026-12-03T02:31:14.592155+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/tests-collectors.txt",
+      "sha256": "fac3c1c50d4d7e9d19af818d8769c2228586e43d647fdb11dfbcc45f370fe502"
+    },
+    "tests-minimal": {
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "started_at": "2026-12-03T02:31:11.033567+00:00",
+      "finished_at": "2026-12-03T02:31:14.459594+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/tests-minimal.txt",
+      "sha256": "fc2efd810eaeeaadf8c5c994ed0433401145baddd020390c354861bf1d702e7b"
+    },
+    "replay": {
+      "command": [
+        "python3",
+        "-m",
+        "streaming.replay",
+        "--strict",
+        "data/sample_measurements.jsonl"
+      ],
+      "started_at": "2026-12-03T02:31:11.033749+00:00",
+      "finished_at": "2026-12-03T02:31:11.087921+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/replay.txt",
+      "sha256": "214e393926bee0ff5b071594c48519d092b6116dc3342bd024d90fdfda482d2c"
+    },
+    "snapshot-help": {
+      "command": [
+        "python3",
+        "-m",
+        "collectors.snapshot",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:31:11.088011+00:00",
+      "finished_at": "2026-12-03T02:31:11.146485+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/snapshot-help.txt",
+      "sha256": "afdb61f21ca9ff6d7cc63bcc8eb581f07b963468519638c8375884d6165b103e"
+    },
+    "snapshot-export-help": {
+      "command": [
+        "python3",
+        "-m",
+        "collectors.snapshot",
+        "export",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:31:11.146537+00:00",
+      "finished_at": "2026-12-03T02:31:11.205717+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/snapshot-export-help.txt",
+      "sha256": "d08e3454a9b067c6f24edc3e71625706f8aa202edea17dd6cdca7e75eb2e594f"
+    },
+    "snapshot-verify-help": {
+      "command": [
+        "python3",
+        "-m",
+        "collectors.snapshot",
+        "verify",
+        "--help"
+      ],
+      "started_at": "2026-12-03T02:31:11.205756+00:00",
+      "finished_at": "2026-12-03T02:31:11.260864+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/snapshot-verify-help.txt",
+      "sha256": "c5e96403215f27f965f8ddbc96f74fb6dcb9d99a1cdfa48def90af0d91041cd7"
+    },
+    "snapshot-a": {
+      "command": [
+        "python3",
+        "-m",
+        "collectors.snapshot",
+        "export",
+        "--outbox-jsonl",
+        "tests/fixtures/snapshot/outbox.jsonl",
+        "--namespace",
+        "synthetic-fixture",
+        "--catalog",
+        "tests/fixtures/snapshot/catalog.json",
+        "--mappings",
+        "tests/fixtures/snapshot/station-weather.json",
+        "--metadata",
+        "tests/fixtures/snapshot/metadata.json",
+        "--output",
+        "data/outputs/evidence/p1/2026-12-03-final/snapshot-a"
+      ],
+      "started_at": "2026-12-03T02:31:14.592742+00:00",
+      "finished_at": "2026-12-03T02:31:14.652401+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/snapshot-a.txt",
+      "sha256": "90ebec169a12036aaa0e8af00bb4ab1473f6022d5ae50ae521f4393d56e8b766"
+    },
+    "snapshot-b": {
+      "command": [
+        "python3",
+        "-m",
+        "collectors.snapshot",
+        "export",
+        "--outbox-jsonl",
+        "tests/fixtures/snapshot/outbox.jsonl",
+        "--namespace",
+        "synthetic-fixture",
+        "--catalog",
+        "tests/fixtures/snapshot/catalog.json",
+        "--mappings",
+        "tests/fixtures/snapshot/station-weather.json",
+        "--metadata",
+        "tests/fixtures/snapshot/metadata.json",
+        "--output",
+        "data/outputs/evidence/p1/2026-12-03-final/snapshot-b"
+      ],
+      "started_at": "2026-12-03T02:31:14.652466+00:00",
+      "finished_at": "2026-12-03T02:31:14.708660+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/snapshot-b.txt",
+      "sha256": "90ebec169a12036aaa0e8af00bb4ab1473f6022d5ae50ae521f4393d56e8b766"
+    },
+    "snapshot-verify": {
+      "command": [
+        "python3",
+        "-m",
+        "collectors.snapshot",
+        "verify",
+        "data/outputs/evidence/p1/2026-12-03-final/snapshot-a",
+        "--expected-snapshot-id",
+        "b09229e5813bf628cd55ec2036a9cf2d986ac5cda453756bf73217bfab835055"
+      ],
+      "started_at": "2026-12-03T02:31:14.708809+00:00",
+      "finished_at": "2026-12-03T02:31:14.771179+00:00",
+      "exit_code": 0,
+      "path": "data/outputs/evidence/p1/2026-12-03-final/snapshot-verify.txt",
+      "sha256": "90ebec169a12036aaa0e8af00bb4ab1473f6022d5ae50ae521f4393d56e8b766"
+    }
+  },
+  "fixture_hashes": {
+    "tests/fixtures/snapshot/README.md": "c3af3f11fcf58547d94e01d574cc5adb64e5e56725bf537605715624e8835e1a",
+    "tests/fixtures/snapshot/catalog.json": "f24c7452bd7fad1405f385e05774944cc009e2232fc5c93c1e9c0943f66b2bd6",
+    "tests/fixtures/snapshot/metadata.json": "11ced63f386554f5020dcce9848e3ee358400be73de2ab74baa15ae223d4bca8",
+    "tests/fixtures/snapshot/outbox.jsonl": "061aaf0a3ae15700332a339cc53cd9048fe841d21c8a27d317b8b735fde6950e",
+    "tests/fixtures/snapshot/station-weather.json": "82d3c03ae8dbb827379cdc9499fa92a0c6a09d27328101ec1b78076b79b5121c"
+  },
+  "snapshot_id": "b09229e5813bf628cd55ec2036a9cf2d986ac5cda453756bf73217bfab835055",
+  "snapshot_files": {
+    "catalog.json": {
+      "bytes": 143,
+      "sha256": "020a648ec761cf81403609107687f265e3bf8b3e6eef60a11c1473ce17c064b6"
+    },
+    "records.jsonl": {
+      "bytes": 3670,
+      "sha256": "16a028da3ab43a3b0a6f14f73e31364519adae21a6ad122644b5b36a2ae7172c"
+    },
+    "station-weather.json": {
+      "bytes": 110,
+      "sha256": "1fdf07cac11c477922e1056b2535e7135ba20eb45e60468eaab65ba477860e53"
+    }
+  },
+  "independent_exports_byte_identical": true,
+  "limitations": [
+    "Synthetic fixtures only; no source API or service integration.",
+    "No real bounded profile, coverage proof, wrapper v2, HDFS or forecast feasibility.",
+    "Dirty tracked files at verification are runbook/status documentation only."
+  ]
+}
