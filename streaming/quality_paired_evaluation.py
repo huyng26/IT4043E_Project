@@ -32,6 +32,7 @@ from streaming.quality.rules_v2 import select_current_v2
 EVALUATION_VERSION = "evaluation-v2"
 VALUE_TOLERANCE = 1e-9
 TRANSPORT_FAULTS = frozenset({"duplicate_delivery", "delayed_delivery"})
+WARNING_STATUSES = frozenset({"spike", "flatline"})
 MAX_EXAMPLES = 5
 
 
@@ -101,6 +102,12 @@ def _grade(delivery: Mapping[str, Any], noisy: Mapping[str, Any], normal: Mappin
             problems.append("value")
     if expected["destructive"] and _affected_usable(noisy, variable):
         problems.append("destructive_value_still_usable")
+    if (
+        expected.get("usable_preserved")
+        and _affected_usable(normal, variable)
+        and not _affected_usable(noisy, variable)
+    ):
+        problems.append("advisory_value_became_unusable")
     return {"matched": not problems, "problems": problems, "value_ok": value_ok}
 
 
@@ -235,6 +242,55 @@ def evaluate_paired(manifest: Mapping[str, Any], normal_results: Mapping[str, An
             f"no matched usable {name} values",
         )
 
+    normal_warn_map = {
+        (e["domain"], e["event_id"], e["variable"]): e["status"]
+        for e in normal_results.get("warnings", {}).get("entries", ())
+    }
+    noisy_warn_map = {
+        (e["domain"], e["event_id"], e["variable"]): e["status"]
+        for e in noisy_results.get("warnings", {}).get("entries", ())
+    }
+    injected_warnings = list(manifest.get("warning_scenarios") or ())
+    by_warning: dict[tuple[str, str], dict[str, int]] = {}
+    warning_detected = 0
+    targeted_keys: set[tuple[str, str, str | None]] = set()
+    for item in injected_warnings:
+        target_id = item["target_delivery_id"]
+        if target_id not in noisy_by_delivery or item["target_record_number"] not in normal_by_record:
+            raise ValueError(f"manifest warning scenario references unknown delivery {target_id!r}")
+        scenario, domain, variable = item["scenario"], item["domain"], item["variable"]
+        bucket = by_warning.setdefault((scenario, domain), {"injected": 0, "detected": 0})
+        bucket["injected"] += 1
+        decision = noisy_by_delivery[target_id]
+        normal_decision = normal_by_record[item["target_record_number"]]
+        usable_ok = not _affected_usable(normal_decision, variable) or _affected_usable(decision, variable)
+        observed = None
+        is_winner = False
+        if decision["disposition"] == "accepted":
+            wkey = (domain, decision["identity"]["event_id"], variable)
+            targeted_keys.add(wkey)
+            is_winner = noisy_keys.get(_key(decision)) == decision
+            observed = noisy_warn_map.get(wkey)
+        if is_winner and usable_ok and observed == item["expected_warning"]:
+            bucket["detected"] += 1
+            warning_detected += 1
+        elif len(examples) < MAX_EXAMPLES:
+            examples.append({
+                "delivery_id": target_id,
+                "fault": scenario,
+                "problem": "expected_warning_missed",
+                "expected": item["expected_warning"],
+                "observed": observed,
+            })
+    untargeted_new = {"spike": 0, "flatline": 0}
+    for wkey, status in noisy_warn_map.items():
+        if (
+            status in WARNING_STATUSES
+            and wkey not in targeted_keys
+            and normal_warn_map.get(wkey) not in WARNING_STATUSES
+        ):
+            untargeted_new[status] += 1
+
     faulted_total = sum(b["faulted"] for b in by_fault.values())
     no_op = not manifest["fault_types"] and not manifest["group_scenarios"]
     checks = {
@@ -246,6 +302,7 @@ def evaluate_paired(manifest: Mapping[str, Any], normal_results: Mapping[str, An
         "no_new_logical_events": set(noisy_keys) <= set(normal_keys),
         "corrections_not_revived": not_revived == len(corrections),
         "omitted_intervals_missing": not (omitted_events & set(noisy_keys)),
+        "injected_warnings_detected": (warning_detected == len(injected_warnings)) if injected_warnings else None,
         "no_op_control_equivalent": (normal_current == noisy_current) if no_op else None,
     }
     return {
@@ -278,7 +335,29 @@ def evaluate_paired(manifest: Mapping[str, Any], normal_results: Mapping[str, An
         "omitted_groups": len(manifest["omitted_groups"]),
         "coverage": coverage,
         "aggregate_error": aggregate,
-        "warnings": {"normal": normal_results["warnings"]["counts"], "noisy": noisy_results["warnings"]["counts"]},
+        "warnings": {
+            "normal": normal_results["warnings"]["counts"],
+            "noisy": noisy_results["warnings"]["counts"],
+            "injected": {
+                "total": len(injected_warnings),
+                "detected": warning_detected,
+                "detection_rate": _rate(
+                    warning_detected, len(injected_warnings),
+                    "no spike or flatline scenarios were injected",
+                ),
+                "by_scenario": [
+                    {
+                        "scenario": scenario,
+                        "domain": domain,
+                        "injected": b["injected"],
+                        "detected": b["detected"],
+                        "detection_rate": _rate(b["detected"], b["injected"], "no scenarios injected"),
+                    }
+                    for (scenario, domain), b in sorted(by_warning.items())
+                ],
+                "untargeted_new": untargeted_new,
+            },
+        },
         "examples": examples,
     }
 

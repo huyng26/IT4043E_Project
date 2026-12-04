@@ -18,7 +18,7 @@ have run on Azure yet.
 | Diagnostic Spark demos (P4.6) | `streaming/demos/` (`output_modes`, `watermark`, `stateful`, `udfs`, `custom_agg`, `advanced_agg`), `deploy/k3s/jobs/spark-demos/` | Run Spark tests and jobs on K3s; collect evidence bundles |
 | Serving storage | `database/`: schema v2, immutable revisions, guarded current/latest facts, weather vintages, product/speed/forecast validators & indexes | Real-cluster validation |
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
-| Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py` (`EXPERIMENT_TOPICS` exact allowlist), `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection |
+| Paired quality (P2, local) | `streaming/quality_paired.py` (`injector-v3-multisource`, plus `injector-v4-multisource` with `spike`/`flatline` group scenarios), `quality/contracts_v2.py` (`EXPERIMENT_TOPICS` exact allowlist), `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run |
 | Quality transport | `quality_spark.py`, `streaming/speed.py` (wrapper-v2 exact allowlist), `database/quality_schema.py`: isolated topics/database, decisions/receipts/products | Run end-to-end on real K3s Kafka/MongoDB |
 | Raw archive (P3) | `streaming/archive.py`: byte-exact Kafka archive, checksums, fenced commits, cutoff export | Run on real HDFS and Kubernetes |
 | Batch (P5, synthetic only) | `streaming/quality_batch.py`, `spark_products.py`, `live_batch.py`, `batch_admin.py`: rebuild from an archive cutoff, immutable generations, atomic pointer | Real archive data; cluster speed/batch agreement proof |
