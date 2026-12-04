@@ -1,6 +1,8 @@
 # Data quality and controlled-noise design
 
-**Current:** PM2.5 local/Compose experiment with rules-v1 and injector-v1/v2.
+**Current:** PM2.5 local/Compose experiment with rules-v1 and injector-v1/v2;
+local paired PM2.5 + weather experiment with rules-v2, injector-v3-multisource
+and warnings-v1 on synthetic snapshots ([P2 handoff](evidence/p2-paired-quality-handoff.md)).
 **Target:** paired normal/noisy PM2.5 + weather experiments, shared speed/batch
 preprocessing and measured downstream effects.
 

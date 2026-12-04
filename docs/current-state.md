@@ -13,7 +13,8 @@ not a claim that external services are currently running.
 | Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility and distributed quality-aware aggregation |
 | Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | HDFS archive and hourly speed products |
 | Serving storage | `database/`: schema v2, immutable revisions, guarded current/latest facts, weather vintages | Coverage products, batch generations, reconciled reads |
-| Local quality | `streaming/quality/`, replay and evaluation modules | PM2.5 only; add weather, paired-run metadata and anomaly warnings |
+| Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
+| Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
 | Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
 | Batch | `streaming/quality_batch.py` | Placeholder, raises `NotImplementedError` |
 | API/ML/UI | `api/quality.py`, `ml/quality_features.py`, dashboard notes | Product implementation pending |
@@ -97,6 +98,12 @@ New synthetic snapshot fixtures are in `tests/fixtures/snapshot/`; they are not
 source-history evidence. P0 baseline evidence was recorded on the separate
 `chore/p0-baseline-contracts` branch (`888117f`). This feature branch starts from
 the same main commit independently; neither branch has been merged.
+
+Verification for the local P2 paired-quality slice on 2026-12-04: 214 tests
+OK with 17 optional-dependency skips (Python 3.13 and 3.12, no extras); 246 tests
+OK with no skips (Python 3.12 venv with `.[collectors]`); strict replay exit 0.
+Only synthetic snapshots were used. See the
+[P2 handoff](evidence/p2-paired-quality-handoff.md).
 
 Next: P1.1 bounded acquisition, P1.2/P1.6 coverage and forecast feasibility, then
 P1.5 wrapper-v2 dispatch and the paired-quality work in P2 of the
