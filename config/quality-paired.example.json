@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "enabled": false,
+  "rule_version": "rules-v2",
+  "experiment": {
+    "seed": 4043,
+    "injector_version": "injector-v3-multisource",
+    "profile": "mixed-15",
+    "domains": ["pm25", "weather"],
+    "fault_types": [
+      "duplicate_delivery",
+      "delayed_delivery",
+      "numeric_string",
+      "equivalent_timezone",
+      "supported_unit_variation",
+      "missing_value",
+      "impossible_value",
+      "unsupported_unit",
+      "malformed_payload",
+      "integrity_mismatch"
+    ],
+    "group_scenarios": ["missing_interval", "correction_to_null"],
+    "group_fraction": 0.1
+  },
+  "warnings": {
+    "version": "warnings-v1",
+    "window": 6,
+    "min_history": 3,
+    "max_lookback_hours": 24,
+    "spike_threshold": 5.0,
+    "min_scale": 1.0,
+    "flatline_length": 4,
+    "flatline_tolerance": 0.0,
+    "flatline_exempt_variables": ["precipitation"]
+  }
+}
