@@ -11,7 +11,7 @@ not a claim that external services are currently running.
 | Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter and wrapper v2 |
 | Reliability | Durable jobs, leases, API budgets, captured responses, cursors, ACK-driven outbox | Automated Kubernetes recovery evidence |
 | Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility and distributed quality-aware aggregation |
-| Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | HDFS archive and hourly speed products |
+| Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | Hourly speed products |
 | Serving storage | `database/`: schema v2, immutable revisions, guarded current/latest facts, weather vintages | Coverage products, batch generations, reconciled reads |
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
 | Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
@@ -105,6 +105,10 @@ OK with 17 optional-dependency skips (Python 3.13 and 3.12, no extras); 246 test
 OK with no skips (Python 3.12 venv with `.[collectors]`); strict replay exit 0.
 Only synthetic snapshots were used. See the
 [P2 handoff](evidence/p2-paired-quality-handoff.md).
+
+Verification for the P5 batch/serving code on 2026-12-07: synthetic archives only,
+local[2] Spark and a disposable MongoDB. See the
+[P5 handoff](evidence/p5-batch-serving-handoff.md). The P5 gate stays open.
 
 Next: P1.1 bounded acquisition, P1.2/P1.6 coverage and forecast feasibility, then
 P1.5 wrapper-v2 dispatch and the paired-quality work in P2 of the

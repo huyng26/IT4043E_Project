@@ -1,0 +1,181 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hdfs-namenode
+spec:
+  selector:
+    app.kubernetes.io/name: hdfs-namenode
+  ports:
+    - name: rpc
+      port: 8020
+    - name: http
+      port: 9870
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hdfs-datanode
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: hdfs-datanode
+  ports:
+    - name: data
+      port: 9866
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-namenode
+spec:
+  serviceName: hdfs-namenode
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hdfs-namenode
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hdfs-namenode
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      nodeSelector:
+        urban-air/node: a
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        # Never formats an existing NameNode; see config/format-namenode.sh.
+        - name: format-once
+          image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+          command: [bash, /scripts/format-namenode.sh]
+          env:
+            - name: HDFS_ALLOW_FORMAT
+              valueFrom:
+                configMapKeyRef:
+                  name: hdfs-bootstrap
+                  key: HDFS_ALLOW_FORMAT
+                  optional: true
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts: &namenode-mounts
+            - {name: data, mountPath: /data}
+            - {name: scripts, mountPath: /scripts}
+            - {name: config, mountPath: /opt/hadoop/etc/hadoop/core-site.xml, subPath: core-site.xml}
+            - {name: config, mountPath: /opt/hadoop/etc/hadoop/hdfs-site.xml, subPath: hdfs-site.xml}
+      containers:
+        - name: namenode
+          image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+          command: [/opt/hadoop/bin/hdfs, namenode]
+          env:
+            - {name: HADOOP_HEAPSIZE_MAX, value: 768m}
+          ports:
+            - {name: rpc, containerPort: 8020}
+            - {name: http, containerPort: 9870}
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+          startupProbe:
+            tcpSocket: {port: rpc}
+            periodSeconds: 5
+            failureThreshold: 60
+          # Safe mode still counts as ready: DataNodes must reach it to report blocks.
+          readinessProbe:
+            tcpSocket: {port: rpc}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts: *namenode-mounts
+      volumes:
+        - name: scripts
+          configMap:
+            name: init-scripts
+        - name: config
+          configMap:
+            name: hdfs-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: urban-air-local
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-datanode
+spec:
+  serviceName: hdfs-datanode
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hdfs-datanode
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hdfs-datanode
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: hdfs-datanode
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: datanode
+          image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+          command: [/opt/hadoop/bin/hdfs, datanode]
+          env:
+            - {name: HADOOP_HEAPSIZE_MAX, value: 512m}
+          ports:
+            - {name: data, containerPort: 9866}
+            - {name: http, containerPort: 9864}
+          resources:
+            requests: {cpu: 200m, memory: 768Mi}
+            limits: {memory: 1280Mi}
+          startupProbe:
+            tcpSocket: {port: data}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: data}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config, mountPath: /opt/hadoop/etc/hadoop/core-site.xml, subPath: core-site.xml}
+            - {name: config, mountPath: /opt/hadoop/etc/hadoop/hdfs-site.xml, subPath: hdfs-site.xml}
+      volumes:
+        - name: config
+          configMap:
+            name: hdfs-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: urban-air-local
+        resources:
+          requests:
+            storage: 40Gi
