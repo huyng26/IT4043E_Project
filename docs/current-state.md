@@ -16,7 +16,7 @@ not a claim that external services are currently running.
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
 | Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
 | Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
-| Batch | `streaming/quality_batch.py` | Placeholder, raises `NotImplementedError` |
+| Batch and serving (P5) | `streaming/quality_batch.py`, `products.py`, `spark_products.py`, `database/products.py`, `database/serving.py`: frozen-cutoff rebuild, immutable generations, reconciled reads | Real archive/HDFS/Kubernetes run; speed-side wiring (P4), so serving is batch-only until then |
 | API/ML/UI | `api/quality.py`, `ml/quality_features.py`, dashboard notes | Product implementation pending |
 | Deployment | Compose profiles with local Spark | K3s, HDFS, real Spark executor pods and persistent volumes |
 
@@ -104,6 +104,10 @@ OK with 17 optional-dependency skips (Python 3.13 and 3.12, no extras); 246 test
 OK with no skips (Python 3.12 venv with `.[collectors]`); strict replay exit 0.
 Only synthetic snapshots were used. See the
 [P2 handoff](evidence/p2-paired-quality-handoff.md).
+
+Verification for the P5 batch/serving code on 2026-12-07: synthetic archives only,
+local[2] Spark and a disposable MongoDB. See the
+[P5 handoff](evidence/p5-batch-serving-handoff.md). The P5 gate stays open.
 
 Next: P1.1 bounded acquisition, P1.2/P1.6 coverage and forecast feasibility, then
 P1.5 wrapper-v2 dispatch and the paired-quality work in P2 of the
