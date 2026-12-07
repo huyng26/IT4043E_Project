@@ -1,0 +1,127 @@
+# Node-bound volumes on the attached data disks, pre-bound to one claim each.
+# Local volumes do not enforce capacity: the sizes below are the budget for a
+# 128-GiB disk per node with at least 25% left free. Create the directories first
+# (docs/operations.md); a missing directory keeps the pod pending instead of
+# silently starting on an empty path.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: urban-air-local
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: urban-air-kafka
+spec:
+  capacity:
+    storage: 25Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: urban-air-local
+  claimRef:
+    namespace: urban-air
+    name: data-kafka-0
+  local:
+    path: /data/urban-air/kafka
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: urban-air/node
+              operator: In
+              values: [a]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: urban-air-hdfs-namenode
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: urban-air-local
+  claimRef:
+    namespace: urban-air
+    name: data-hdfs-namenode-0
+  local:
+    path: /data/urban-air/hdfs-namenode
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: urban-air/node
+              operator: In
+              values: [a]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: urban-air-hdfs-datanode-0
+spec:
+  capacity:
+    storage: 40Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: urban-air-local
+  claimRef:
+    namespace: urban-air
+    name: data-hdfs-datanode-0
+  local:
+    path: /data/urban-air/hdfs-datanode
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: urban-air/node
+              operator: In
+              values: [a]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: urban-air-mongodb
+spec:
+  capacity:
+    storage: 30Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: urban-air-local
+  claimRef:
+    namespace: urban-air
+    name: data-mongodb-0
+  local:
+    path: /data/urban-air/mongodb
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: urban-air/node
+              operator: In
+              values: [b]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: urban-air-hdfs-datanode-1
+spec:
+  capacity:
+    storage: 40Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: urban-air-local
+  claimRef:
+    namespace: urban-air
+    name: data-hdfs-datanode-1
+  local:
+    path: /data/urban-air/hdfs-datanode
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: urban-air/node
+              operator: In
+              values: [b]

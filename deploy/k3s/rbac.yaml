@@ -1,0 +1,47 @@
+# Only the Spark driver talks to the Kubernetes API. Nothing here can read Secrets.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark-driver
+automountServiceAccountToken: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark-executor
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spark-driver
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, patch, delete, deletecollection]
+  # Spark publishes executor config as a ConfigMap and cleans up by label on exit.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create, get, list, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [services, persistentvolumeclaims]
+    verbs: [get, list, delete, deletecollection]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark-driver
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spark-driver
+subjects:
+  - kind: ServiceAccount
+    name: spark-driver
+    namespace: urban-air
