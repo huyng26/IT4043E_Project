@@ -1,6 +1,7 @@
 # Kubernetes deployment and Azure budget
 
-**Status: target P3/P8. No resources are provisioned by this plan.**
+**Status: P3 manifests exist in [`deploy/k3s`](../deploy/k3s) and pass offline
+validation. They have never run on a cluster and nothing is provisioned.**
 Use local development until contracts and images are ready; consume the two-week
 cloud window primarily for integration, assessment and demonstration.
 
@@ -41,6 +42,52 @@ services, Deployments for stateless services, and Jobs for bounded work. P3 choo
 and documents the concrete Spark submission method; a Spark operator is optional,
 not another mandatory dependency.
 
+## Manifests in `deploy/k3s`
+
+| Path | Content |
+| --- | --- |
+| `kustomization.yaml` | Everything that runs permanently; `kubectl apply -k deploy/k3s` |
+| `storage.yaml` | Five node-bound, retained volumes on the data disks |
+| `kafka.yaml`, `mongodb.yaml`, `hdfs.yaml` | Data services, cluster-internal only |
+| `init-jobs.yaml`, `config/` | Idempotent topics, HDFS directory and MongoDB schema |
+| `spark-speed.yaml`, `archiver.yaml` | Existing speed job; live raw archiver |
+| `collector.yaml`, `serving.yaml` | Crawler (0 replicas by default), API, dashboard |
+| `jobs/batch`, `jobs/archive-experiment` | On-demand Jobs, applied separately |
+| `secrets/*.env.example` | Secret templates; real values stay outside the repository |
+| `scripts/preflight.sh` | Read-only checks before applying |
+
+[Operations](operations.md) has the install, start and stop commands.
+
+### Spark submission method
+
+The driver pod runs the existing `python -m <module>` command in **client mode**
+with `SPARK_MASTER=k8s://https://kubernetes.default.svc:443`. Spark then creates two
+executor pods through the namespaced `spark-driver` role. No operator and no change
+to the job code is needed, and executors are removed with their driver pod.
+`config/spark-cluster.conf` sets two executors of 1 CPU and 3 GiB;
+`config/executor-template.yaml` refuses to schedule both on one node.
+
+The archiver deliberately uses local mode in one small pod, so it keeps archiving
+while the speed job is paused. It is not part of the distribution demonstration.
+
+`deploy/docker/Dockerfile.spark-k8s` adds the Kafka connector jars, an executor
+entrypoint and a pod init process to the existing Spark image.
+
+### Image lock
+
+| Image | Version | Source |
+| --- | --- | --- |
+| `apache/kafka` | 3.9.1, digest-pinned | Docker Hub |
+| `mongo` | 8.0.34, digest-pinned | Docker Hub |
+| `apache/hadoop` | 3.3.6, digest-pinned; Spark's client is 3.3.4 | Docker Hub |
+| `urban-air-quality-spark-k8s:local` | Spark 3.5.8, Java 17, Python 3.11 | Built and imported on both nodes |
+| `urban-air-quality-crawler:local` | `Dockerfile` | Built and imported |
+| `urban-air-quality-api:local`, `-dashboard:local` | P6 Dockerfiles | Built and imported |
+
+Local images use `imagePullPolicy: Never`, so a missing import fails visibly and can
+never pull a stranger's image of the same name. Planned K3s version:
+`v1.34.13+k3s1`; the manifests validate against the Kubernetes 1.34 schemas.
+
 ## Initial cluster resource envelope
 
 The cluster totals 8 vCPU/32 GiB; Kubernetes allocatable is lower. Start with:
@@ -57,7 +104,8 @@ The cluster totals 8 vCPU/32 GiB; Kubernetes allocatable is lower. Start with:
 | Archive worker/query envelope | 0.6 | 1.5 GiB | 2.5 GiB |
 | Remaining headroom | About 1.6 vCPU | About 13 GiB | About 5.5 GiB at listed limits |
 
-These are planning numbers, not manifests. JVM heap must fit inside container
+The manifests stay within these numbers (`tests/test_deploy.py` checks totals and the
+worst-case placement on one node), but real usage is unmeasured. JVM heap must fit inside container
 memory with Python/native/overhead allowance. Pin MongoDB cache and JVM heaps to
 avoid consuming the node. Verify **per-node** placement/allocatable, not just totals.
 The initial Spark executor envelope is roughly 1 vCPU, 3-GiB working memory and
@@ -86,10 +134,20 @@ Keep NameNode metadata, K3s datastore, MongoDB data and checkpoints backed up.
 DataNode replication is not a NameNode backup. Export essential snapshots,
 manifests, reports and models off-cluster before teardown.
 
-Initial Kafka configuration can preserve three partitions/one replica. Retention
-must exceed the longest planned downtime plus archive catch-up margin. The
-existing one-day quality retention is risky for multi-day experiments; P3 sets an
-explicit larger bounded retention based on measured disk use and archive lag.
+| Volume | Node | Path under `/data/urban-air` | Budget |
+| --- | --- | --- | --- |
+| Kafka | a | `kafka` | 25 GiB |
+| NameNode | a | `hdfs-namenode` | 5 GiB |
+| DataNode 0 / 1 | a / b | `hdfs-datanode` | 40 GiB each |
+| MongoDB | b | `mongodb` | 30 GiB |
+
+Kubernetes does not enforce these sizes on local volumes. HDFS itself keeps 32 GiB
+per disk free.
+
+Kafka uses three partitions and one replica. Every topic, including the experiment
+topics, retains seven days and at most 1 GiB per partition (about 24 GiB in total).
+Existing topics are never altered. P3.7 must revisit this with measured disk use and
+archive lag; if retention overtakes the archiver, it stops with a gap error.
 
 ## Budget estimate
 
@@ -146,8 +204,8 @@ restricted kubeconfig and sanitized logs. Processor identities cannot mount/read
 evaluator manifests.
 
 Start compatibility work from the existing Spark 3.5.8/Java 17, Kafka 3.9.1 and
-MongoDB 8.0 stack. Pin a tested K3s/Kubernetes and Hadoop/image combination during
-P3, including Spark/Kafka connector versions. Do not choose floating latest tags.
+MongoDB 8.0 stack. The image lock above pins the Hadoop, Spark and connector versions; P3.2 must
+confirm that combination on a real cluster. Do not choose floating latest tags.
 
 ## Deployment gate
 

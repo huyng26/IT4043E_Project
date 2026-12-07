@@ -1,0 +1,50 @@
+# Live raw archiver. Deliberately one small local-mode pod: it only copies bytes,
+# must keep running while the speed job is paused, and does not count as the
+# distributed Spark demonstration.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: archiver
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: archiver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: archiver
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: archiver
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args: [python, -m, streaming.archive, run, --root, $(ARCHIVE_ROOT), --dataset, live]
+          env:
+            - {name: SPARK_MASTER, value: "local[2]"}
+            - {name: SPARK_CONF_DIR, value: /etc/spark-local}
+          envFrom:
+            - configMapRef: {name: app-config}
+          ports:
+            - {name: ui, containerPort: 4040}
+          resources:
+            requests: {cpu: 600m, memory: 1536Mi}
+            limits: {memory: 2560Mi}
+          readinessProbe:
+            httpGet: {path: /api/v1/version, port: ui}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /etc/spark-local}
+      volumes:
+        - name: config
+          configMap:
+            name: spark-local-config

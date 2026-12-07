@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: archive-experiment
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: archive-experiment
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: archiver
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args:
+            - python
+            - -m
+            - streaming.archive
+            - run
+            - --root=$(ARCHIVE_ROOT)
+            - --dataset=experiment
+            - --run-id=$(RUN_ID)
+            - --topics=$(TOPICS)
+            - --available-now
+          env:
+            - {name: SPARK_MASTER, value: "local[2]"}
+            - {name: SPARK_CONF_DIR, value: /etc/spark-local}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - configMapRef: {name: archive-experiment-params}
+          resources:
+            requests: {cpu: 600m, memory: 1536Mi}
+            limits: {memory: 2560Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /etc/spark-local}
+      volumes:
+        - name: config
+          configMap:
+            name: spark-local-config

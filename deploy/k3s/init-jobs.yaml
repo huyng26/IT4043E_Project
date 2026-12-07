@@ -1,0 +1,104 @@
+# Idempotent: safe to run on every start. Job specs are immutable, so delete the
+# old Jobs before re-applying a changed one (docs/operations.md).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-topics
+  labels:
+    app.kubernetes.io/component: init
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: init-topics
+          image: apache/kafka:3.9.1@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
+          command: [bash, /scripts/create-topics.sh]
+          env:
+            - {name: KAFKA_HEAP_OPTS, value: "-Xmx128m"}
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+      volumes:
+        - name: scripts
+          configMap:
+            name: init-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-hdfs
+  labels:
+    app.kubernetes.io/component: init
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: init-hdfs
+          image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+          command: [bash, /scripts/init-hdfs.sh]
+          env:
+            - {name: HADOOP_HEAPSIZE_MAX, value: 128m}
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: config, mountPath: /opt/hadoop/etc/hadoop/core-site.xml, subPath: core-site.xml}
+            - {name: config, mountPath: /opt/hadoop/etc/hadoop/hdfs-site.xml, subPath: hdfs-site.xml}
+      volumes:
+        - name: scripts
+          configMap:
+            name: init-scripts
+        - name: config
+          configMap:
+            name: hdfs-config
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: init-schema
+  labels:
+    app.kubernetes.io/component: init
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: init-schema
+          image: urban-air-quality-crawler:local
+          imagePullPolicy: Never
+          command: [python, /scripts/init-schema.py]
+          env:
+            - {name: PYTHONPATH, value: /app}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - secretRef: {name: mongo-app}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+      volumes:
+        - name: scripts
+          configMap:
+            name: init-scripts

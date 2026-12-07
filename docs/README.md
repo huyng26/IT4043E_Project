@@ -37,6 +37,7 @@ implementation contract.
 | [Source feasibility](source-feasibility.md) | Historical observations and new data gates |
 | [Snapshot handoff](evidence/p1-snapshot-handoff.md) | P1.3/P1.4 local tooling, tests, hashes and remaining gates |
 | [Paired quality handoff](evidence/p2-paired-quality-handoff.md) | P2 local paired run, fault matrix, tests and remaining gates |
+| [K3s and archive handoff](evidence/p3-k3s-archive-handoff.md) | P3 manifests and raw archive, tests and remaining gates |
 | [Diagrams](diagrams/README.md) | Canonical diagrams and worked examples |
 | [Presentations](presentations/README.md) | Slide migration and demo storyboard |
 
