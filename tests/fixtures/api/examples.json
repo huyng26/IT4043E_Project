@@ -1,0 +1,530 @@
+{
+ "comparisons": {
+  "request": "/api/v1/comparisons",
+  "response": {
+   "data": [
+    {
+     "comparison_id": "pc-74e06ec9b14f90b3",
+     "profile": "mixed-30",
+     "rule_version": "rules-v2",
+     "runs": {
+      "noisy": {
+       "deliveries": 196,
+       "run_id": "pc-74e06ec9b14f90b3-noisy"
+      },
+      "normal": {
+       "deliveries": 192,
+       "run_id": "pc-74e06ec9b14f90b3-normal"
+      }
+     },
+     "synthetic": true
+    }
+   ],
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": null,
+    "event_time_start": null,
+    "execution": [],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": null,
+    "processing_lag_reason": null,
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": null,
+    "run": null,
+    "schema_version": 1,
+    "scope": null,
+    "source_age_reason": null,
+    "source_age_seconds": null,
+    "status": "ready"
+   }
+  }
+ },
+ "error": {
+  "request": "/api/v1/stations/unknown/history?scope=live&start=2026-03-01T04:00:00Z&end=2026-03-01T08:00:00Z",
+  "response": {
+   "error": {
+    "code": "unknown_station",
+    "details": [],
+    "message": "unknown station"
+   }
+  }
+ },
+ "forecasts": {
+  "request": "/api/v1/forecasts?scope=live&station_id=demo:1",
+  "response": {
+   "data": [],
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": null,
+    "event_time_start": null,
+    "execution": [],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": null,
+    "processing_lag_reason": null,
+    "processing_lag_seconds": null,
+    "reason": "No forecast model is available yet: forecasting (phase P7) needs enough real hourly history and a validated model.",
+    "rule_version": null,
+    "run": null,
+    "schema_version": 1,
+    "scope": "live",
+    "source_age_reason": null,
+    "source_age_seconds": null,
+    "status": "unavailable"
+   }
+  }
+ },
+ "history": {
+  "request": "/api/v1/stations/demo:1/history?scope=live&start=2026-03-01T04:00:00Z&end=2026-03-01T08:00:00Z&limit=2",
+  "response": {
+   "data": [
+    {
+     "coverage": 1.0,
+     "coverage_reason": null,
+     "dependency_version": "1",
+     "execution": "speed",
+     "generation_id": null,
+     "hour_start": "2026-03-01T04:00:00Z",
+     "key": "2026-03-01T04:00:00Z",
+     "observation_count": 2,
+     "reason": null,
+     "rule_version": "rules-v2",
+     "station_id": "demo:1",
+     "status": "ready",
+     "usable": true,
+     "value_ug_m3": 35.2,
+     "warnings": []
+    },
+    {
+     "coverage": 1.0,
+     "coverage_reason": null,
+     "dependency_version": "1",
+     "execution": "speed",
+     "generation_id": null,
+     "hour_start": "2026-03-01T05:00:00Z",
+     "key": "2026-03-01T05:00:00Z",
+     "observation_count": 2,
+     "reason": null,
+     "rule_version": "rules-v2",
+     "station_id": "demo:1",
+     "status": "ready",
+     "usable": true,
+     "value_ug_m3": 38.5,
+     "warnings": []
+    }
+   ],
+   "meta": {
+    "cutoff_id": "demo-cutoff-1",
+    "demo": true,
+    "event_time_end": "2026-03-01T08:00:00Z",
+    "event_time_start": "2026-03-01T04:00:00Z",
+    "execution": [
+     "speed"
+    ],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": "demo-gen-1",
+    "processing_lag_reason": "serving rows do not record a processing time",
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": "rules-v2",
+    "run": null,
+    "schema_version": 1,
+    "scope": "live",
+    "source_age_reason": null,
+    "source_age_seconds": 22800.0,
+    "status": "ready"
+   },
+   "page": {
+    "limit": 2,
+    "next_cursor": "eyJ2IjogMSwgImMiOiAiYjIxYzBkMjEwZjFhMTNjNDI2ZmYxNDQ5IiwgImciOiAiZGVtby1nZW4tMSIsICJhIjogIjIwMjYtMDMtMDFUMDU6MDA6MDBaIn0"
+   }
+  }
+ },
+ "latest": {
+  "request": "/api/v1/stations/demo:1/latest?scope=live",
+  "response": {
+   "data": {
+    "latest_observation": {
+     "coverage": 1.0,
+     "coverage_reason": null,
+     "dependency_version": "1",
+     "execution": "speed",
+     "generation_id": null,
+     "hour_start": "2026-03-01T11:00:00Z",
+     "key": "2026-03-01T11:00:00Z",
+     "observation_count": 2,
+     "reason": null,
+     "rule_version": "rules-v2",
+     "station_id": "demo:1",
+     "status": "ready",
+     "usable": true,
+     "value_ug_m3": 40.1,
+     "warnings": []
+    },
+    "latest_usable": {
+     "coverage": 1.0,
+     "coverage_reason": null,
+     "dependency_version": "1",
+     "execution": "speed",
+     "generation_id": null,
+     "hour_start": "2026-03-01T11:00:00Z",
+     "key": "2026-03-01T11:00:00Z",
+     "observation_count": 2,
+     "reason": null,
+     "rule_version": "rules-v2",
+     "station_id": "demo:1",
+     "status": "ready",
+     "usable": true,
+     "value_ug_m3": 40.1,
+     "warnings": []
+    }
+   },
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": "2026-03-01T12:00:00Z",
+    "event_time_start": "2026-03-01T11:00:00Z",
+    "execution": [
+     "speed"
+    ],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": null,
+    "processing_lag_reason": "serving rows do not record a processing time",
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": "rules-v2",
+    "run": null,
+    "schema_version": 1,
+    "scope": "live",
+    "source_age_reason": null,
+    "source_age_seconds": 1200.0,
+    "status": "ready"
+   }
+  }
+ },
+ "model-metrics": {
+  "request": "/api/v1/models/example/metrics",
+  "response": {
+   "data": null,
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": null,
+    "event_time_start": null,
+    "execution": [],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": null,
+    "processing_lag_reason": null,
+    "processing_lag_seconds": null,
+    "reason": "No forecast model is available yet: forecasting (phase P7) needs enough real hourly history and a validated model.",
+    "rule_version": null,
+    "run": null,
+    "schema_version": 1,
+    "scope": null,
+    "source_age_reason": null,
+    "source_age_seconds": null,
+    "status": "unavailable"
+   }
+  }
+ },
+ "quality-records": {
+  "request": "/api/v1/quality/records?scope=experiment&run_id=pc-74e06ec9b14f90b3-noisy&kind=repair&limit=2",
+  "response": {
+   "data": [
+    {
+     "detail": null,
+     "disposition": "accepted",
+     "domain": "weather",
+     "event_time": "2026-01-02T12:00:00Z",
+     "fields": [
+      {
+       "canonical_unit": "%",
+       "canonical_value": 63.0,
+       "flags": [],
+       "name": "relative_humidity_2m",
+       "received_unit": "%",
+       "received_value": " 63.0 ",
+       "repairs": [
+        "numeric_string_parsed"
+       ],
+       "usable": true
+      }
+     ],
+     "flags": [],
+     "kinds": [
+      "repair"
+     ],
+     "location_id": "demo-grid:2",
+     "payload_sha256": "6539398e930220852333d87c1c3b83ce1f9ac089c97208974cd64c692cc82323",
+     "reason": null,
+     "record_id": "0175b399d63fe74d335d4185",
+     "repairs": [
+      "numeric_string_parsed"
+     ],
+     "rule_version": "rules-v2",
+     "station_id": null,
+     "usable": true
+    },
+    {
+     "detail": null,
+     "disposition": "accepted",
+     "domain": "weather",
+     "event_time": "2026-01-02T20:00:00Z",
+     "fields": [
+      {
+       "canonical_unit": "°C",
+       "canonical_value": 17.0,
+       "flags": [],
+       "name": "temperature_2m",
+       "received_unit": "°F",
+       "received_value": 62.6,
+       "repairs": [
+        "unit_converted_to_canonical"
+       ],
+       "usable": true
+      }
+     ],
+     "flags": [],
+     "kinds": [
+      "repair"
+     ],
+     "location_id": "demo-grid:2",
+     "payload_sha256": "2afb1f3d8bbfecfab3497f33f7a09b94f5d6664ab12389ab2612cb3a6b09d56b",
+     "reason": null,
+     "record_id": "11960c2b3bbbcd12f30453be",
+     "repairs": [
+      "unit_converted_to_canonical"
+     ],
+     "rule_version": "rules-v2",
+     "station_id": null,
+     "usable": true
+    }
+   ],
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": null,
+    "event_time_start": null,
+    "execution": [],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": null,
+    "processing_lag_reason": null,
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": "rules-v2",
+    "run": {
+     "comparison_id": "pc-74e06ec9b14f90b3",
+     "metadata_reason": null,
+     "mode": "noisy",
+     "run_id": "pc-74e06ec9b14f90b3-noisy",
+     "snapshot_id": null
+    },
+    "schema_version": 1,
+    "scope": "experiment",
+    "source_age_reason": null,
+    "source_age_seconds": null,
+    "status": "ready"
+   },
+   "page": {
+    "limit": 2,
+    "next_cursor": "eyJ2IjogMSwgImMiOiAiMmFjZjE1ZTk1OWMwZTQ1ZTNiMGY4MTc4IiwgImciOiBudWxsLCAiYSI6ICIxMTk2MGMyYjNiYmJjZDEyZjMwNDUzYmUifQ"
+   }
+  }
+ },
+ "quality-summary": {
+  "request": "/api/v1/quality/summary?scope=experiment&run_id=pc-74e06ec9b14f90b3-noisy",
+  "response": {
+   "data": {
+    "domains": {
+     "pm25": {
+      "accepted": 92,
+      "coverage": 0.7708333333333334,
+      "coverage_reason": null,
+      "deliveries": 97,
+      "flags": {
+       "missing_value": 7,
+       "negative_concentration": 2,
+       "unsupported_unit": 2
+      },
+      "quarantine_reasons": {
+       "integrity_mismatch": 3,
+       "invalid_json": 2
+      },
+      "quarantined": 5,
+      "repairs": {
+       "timestamp_normalized_to_utc": 3,
+       "unit_converted_to_ug_m3": 2
+      },
+      "usable": 81
+     },
+     "weather": {
+      "accepted": 94,
+      "coverage": null,
+      "coverage_reason": "expected reporting cadence is unknown",
+      "deliveries": 99,
+      "flags": {
+       "relative_humidity_2m:missing_value": 5,
+       "temperature_2m:missing_value": 6,
+       "temperature_2m:unsupported_unit": 2,
+       "wind_speed_10m:missing_value": 6,
+       "wind_speed_10m:out_of_physical_range": 2
+      },
+      "quarantine_reasons": {
+       "integrity_mismatch": 2,
+       "invalid_json": 3
+      },
+      "quarantined": 5,
+      "repairs": {
+       "numeric_string_parsed": 6,
+       "timestamp_normalized_to_utc": 3,
+       "unit_converted_to_canonical": 3
+      },
+      "usable": 89
+     }
+    }
+   },
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": null,
+    "event_time_start": null,
+    "execution": [],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": "demo-noisy",
+    "processing_lag_reason": "serving rows do not record a processing time",
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": "rules-v2",
+    "run": {
+     "comparison_id": "pc-74e06ec9b14f90b3",
+     "metadata_reason": null,
+     "mode": "noisy",
+     "run_id": "pc-74e06ec9b14f90b3-noisy",
+     "snapshot_id": null
+    },
+    "schema_version": 1,
+    "scope": "experiment",
+    "source_age_reason": null,
+    "source_age_seconds": null,
+    "status": "ready"
+   }
+  }
+ },
+ "stations": {
+  "request": "/api/v1/stations?scope=live&limit=2",
+  "response": {
+   "data": [
+    {
+     "country_code": "VN",
+     "latitude": 21.03,
+     "locality": "Demo",
+     "longitude": 105.85,
+     "name": "Demo Central",
+     "station_id": "demo:1",
+     "timezone": "Asia/Ho_Chi_Minh",
+     "weather_location_id": "demo-grid:1"
+    },
+    {
+     "country_code": "VN",
+     "latitude": 21.05,
+     "locality": "Demo",
+     "longitude": 105.88,
+     "name": "Demo Riverside",
+     "station_id": "demo:2",
+     "timezone": "Asia/Ho_Chi_Minh",
+     "weather_location_id": "demo-grid:2"
+    }
+   ],
+   "meta": {
+    "cutoff_id": null,
+    "demo": true,
+    "event_time_end": null,
+    "event_time_start": null,
+    "execution": [],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": null,
+    "processing_lag_reason": null,
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": null,
+    "run": null,
+    "schema_version": 1,
+    "scope": "live",
+    "source_age_reason": null,
+    "source_age_seconds": null,
+    "status": "ready"
+   },
+   "page": {
+    "limit": 2,
+    "next_cursor": "eyJ2IjogMSwgImMiOiAiMjhlNjg1NGE1MjBhOGQ4NzkwYjkxNTUxIiwgImciOiBudWxsLCAiYSI6ICJkZW1vOjIifQ"
+   }
+  }
+ },
+ "weather": {
+  "request": "/api/v1/weather?scope=live&location_id=demo-grid:1&start=2026-03-01T04:00:00Z&end=2026-03-01T08:00:00Z&limit=1",
+  "response": {
+   "data": [
+    {
+     "available_at": "2026-03-01T10:00:00Z",
+     "dependency_version": "1",
+     "execution": "batch",
+     "generation_id": "demo-gen-1",
+     "key": "2026-03-01T04:00:00Z|demo-model",
+     "lead_time_seconds": -21600.0,
+     "location_id": "demo-grid:1",
+     "model": "demo-model",
+     "rule_version": "rules-v2",
+     "status": "ready",
+     "valid_time": "2026-03-01T04:00:00Z",
+     "variables": {
+      "relative_humidity_2m": {
+       "flags": [],
+       "unit": "%",
+       "usable": true,
+       "value": 62.6
+      },
+      "temperature_2m": {
+       "flags": [],
+       "unit": "°C",
+       "usable": true,
+       "value": 23.9
+      },
+      "wind_speed_10m": {
+       "flags": [],
+       "unit": "m/s",
+       "usable": true,
+       "value": 2.9
+      }
+     }
+    }
+   ],
+   "meta": {
+    "cutoff_id": "demo-cutoff-1",
+    "demo": true,
+    "event_time_end": "2026-03-01T08:00:00Z",
+    "event_time_start": "2026-03-01T04:00:00Z",
+    "execution": [
+     "batch"
+    ],
+    "generated_at": "2026-03-01T12:20:00Z",
+    "generation_id": "demo-gen-1",
+    "processing_lag_reason": "serving rows do not record a processing time",
+    "processing_lag_seconds": null,
+    "reason": null,
+    "rule_version": "rules-v2",
+    "run": null,
+    "schema_version": 1,
+    "scope": "live",
+    "source_age_reason": null,
+    "source_age_seconds": 8400.0,
+    "status": "ready"
+   },
+   "page": {
+    "limit": 1,
+    "next_cursor": "eyJ2IjogMSwgImMiOiAiYjZjOGFkN2ExYTQzNGNjNmY3ZDNjMzlhIiwgImciOiAiZGVtby1nZW4tMSIsICJhIjogIjIwMjYtMDMtMDFUMDQ6MDA6MDBafGRlbW8tbW9kZWwifQ"
+   }
+  }
+ }
+}
