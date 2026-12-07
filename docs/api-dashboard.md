@@ -1,7 +1,53 @@
 # API and dashboard design
 
-**Status: target P6/P7.** `api/quality.py` and the quality dashboard directory are
-placeholders; no FastAPI product service or React application currently exists.
+**Status: P6 code implemented and tested on synthetic data; P6 gate open.**
+`api/` is the FastAPI service and `dashboard/` the React application. Product data
+needs the P5 resolver (`database/serving.py`); until it exists, readiness and
+product routes answer 503. No run against real MongoDB, P5 output or Kubernetes has
+happened yet. Forecast data remains P7.
+
+## Run it
+
+Demo mode (synthetic, labeled on every product response and page, never the default):
+
+```sh
+python3 -m venv .venv && .venv/bin/python -m pip install -e ".[api]"
+API_DEMO_MODE=1 .venv/bin/uvicorn api.main:app --port 8000
+cd dashboard && npm ci && npm run dev        # in a second terminal; http://localhost:5173
+```
+
+The page's "Next step" button walks through one hour: 40 µg/m³ provisional, then
+recomputing, then null from a new batch. Other demo stations show gaps and a kept
+spike, stale, empty and error states. Both experiment runs come from the real P2
+code applied to a synthetic snapshot. Anyone who can reach a demo API can press that
+button (`POST /api/v1/demo/advance`); the route does not exist outside demo mode.
+
+Real mode settings:
+
+| Variable | Meaning |
+| --- | --- |
+| `MONGO_URI`, `MONGO_DATABASE` | Live serving database |
+| `QUALITY_MONGO_DATABASE` | Experiment database; must differ from live and collector. Unset: experiment scope is 503 and readiness is at best `degraded` |
+| `QUALITY_REPORT_DIR` | Directory of prepared comparison reports. Unset: comparison routes are 503 |
+
+Images, built from the repository root:
+
+```sh
+docker build -f api/Dockerfile -t urban-air-quality-api:local .
+docker build -t urban-air-quality-dashboard:local dashboard
+```
+
+The dashboard image runs as UID 101 on 8080, needs a writable `/tmp`, and proxies
+`/api/` to `http://api:8000`; nginx will not start until the name `api` resolves.
+
+Prepare a comparison report offline, as the evaluator, from a processed P2 run:
+
+```sh
+python -m api.report_builder --run-dir data/outputs/p2/<run> --output-dir <QUALITY_REPORT_DIR>
+```
+
+A plain copy of P2's `evaluation.json` named `<comparison id>.json` also works,
+without charts or examples. The service has no login: use it on a trusted network.
 
 ## API scope and common response
 
@@ -24,7 +70,7 @@ Statuses distinguish ready, empty, stale, recomputing, unavailable and failed.
 Return null with a reason for unknown coverage; zero means measured zero.
 Use the serving resolver, not arbitrary latest rows from multiple collections.
 
-## Proposed route contract
+## Route contract
 
 | Route | Purpose | Key parameters/result |
 | --- | --- | --- |
@@ -37,11 +83,30 @@ Use the serving resolver, not arbitrary latest rows from multiple collections.
 | `GET /api/v1/quality/summary` | Quality and coverage counts | Run/window/domain/rule scope |
 | `GET /api/v1/quality/records` | Bounded repair/quarantine examples | Reason/domain cursor; sanitized payload excerpt |
 | `GET /api/v1/comparisons/{id}` | Matched normal/noisy report | Pair metadata, metrics and assessability |
+| `GET /api/v1/comparisons` | Available comparison reports | Bounded list; added for the dashboard's selector |
 | `GET /api/v1/forecasts` | Versioned predictions | Station/origin/horizon/model |
 | `GET /api/v1/models/{id}/metrics` | Model and persistence evidence | Split, sample counts, per-horizon errors |
 
-Names are agreed interface targets, not runnable endpoints. Generate an OpenAPI
-schema when implemented and keep example responses in contract fixtures.
+`tests/fixtures/api/` holds the OpenAPI schema and example responses; regenerate
+them with `python -m api.fixtures` after a deliberate change. The running service
+has `/api/v1/openapi.json` and `/api/docs`.
+
+A success is `{meta, data, page?}`; an error is `{error: {code, message, details}}`.
+Details settled during implementation:
+
+- Type and range errors are 422. Inconsistent values (window, scope/run, cursor)
+  are 400. A cursor used after the generation changed is 409 `generation_changed`:
+  restart without a cursor. A filtered records page can be short yet have a cursor.
+- `source_age_seconds` counts from the PM2.5 hour's end, or from the weather fetch;
+  weather rows also have `lead_time_seconds`. Processing lag is null with a reason,
+  because resolver rows carry no processing time.
+- Forecast and model-metric routes answer 200 with status `unavailable` and a reason.
+- Run mode comes from `experiment_runs` if registered, else from the prepared
+  report, else it is null with a reason.
+- Experiment stations come only from the experiment database. Without a catalog
+  there, the list is empty and the dashboard cannot pick a station.
+- Quality records omit delivery IDs, because paired delivery IDs contain the
+  planned role, which is an evaluator label. Live records are stream rejections.
 
 History windows are at most 90 days per request, page size 1–1,000, with stable
 cursor ordering. Validate aware timestamps, start < end, allowed horizons and run

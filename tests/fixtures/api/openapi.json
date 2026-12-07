@@ -1,0 +1,3293 @@
+{
+ "components": {
+  "schemas": {
+   "Comparison": {
+    "properties": {
+     "comparison_id": {
+      "title": "Comparison Id",
+      "type": "string"
+     },
+     "corruption": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Corruption"
+     },
+     "evaluation": {
+      "additionalProperties": true,
+      "title": "Evaluation",
+      "type": "object"
+     },
+     "examples": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Example"
+      },
+      "title": "Examples",
+      "type": "array"
+     },
+     "injector_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Injector Version"
+     },
+     "natural_defects": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "additionalProperties": {
+          "type": "integer"
+         },
+         "type": "object"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Natural Defects"
+     },
+     "profile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Profile"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "runs": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/RunRef"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Runs"
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     },
+     "series": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/Series"
+      },
+      "title": "Series",
+      "type": "array"
+     },
+     "series_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Reason"
+     },
+     "snapshot_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot Id"
+     },
+     "synthetic": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Synthetic"
+     }
+    },
+    "required": [
+     "comparison_id",
+     "evaluation"
+    ],
+    "title": "Comparison",
+    "type": "object"
+   },
+   "ComparisonResponse": {
+    "properties": {
+     "data": {
+      "$ref": "#/components/schemas/Comparison"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "ComparisonResponse",
+    "type": "object"
+   },
+   "ComparisonSummary": {
+    "properties": {
+     "comparison_id": {
+      "title": "Comparison Id",
+      "type": "string"
+     },
+     "profile": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Profile"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "runs": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/RunRef"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Runs"
+     },
+     "synthetic": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Synthetic"
+     }
+    },
+    "required": [
+     "comparison_id"
+    ],
+    "title": "ComparisonSummary",
+    "type": "object"
+   },
+   "ComparisonsResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/ComparisonSummary"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "ComparisonsResponse",
+    "type": "object"
+   },
+   "DomainSummary": {
+    "properties": {
+     "accepted": {
+      "title": "Accepted",
+      "type": "integer"
+     },
+     "coverage": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Coverage"
+     },
+     "coverage_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Coverage Reason"
+     },
+     "deliveries": {
+      "title": "Deliveries",
+      "type": "integer"
+     },
+     "flags": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "default": {},
+      "title": "Flags",
+      "type": "object"
+     },
+     "quarantine_reasons": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "default": {},
+      "title": "Quarantine Reasons",
+      "type": "object"
+     },
+     "quarantined": {
+      "title": "Quarantined",
+      "type": "integer"
+     },
+     "repairs": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "default": {},
+      "title": "Repairs",
+      "type": "object"
+     },
+     "usable": {
+      "title": "Usable",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "deliveries",
+     "accepted",
+     "quarantined",
+     "usable"
+    ],
+    "title": "DomainSummary",
+    "type": "object"
+   },
+   "ErrorBody": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "details": {
+      "default": [],
+      "items": {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      "title": "Details",
+      "type": "array"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "message"
+    ],
+    "title": "ErrorBody",
+    "type": "object"
+   },
+   "ErrorResponse": {
+    "properties": {
+     "error": {
+      "$ref": "#/components/schemas/ErrorBody"
+     }
+    },
+    "required": [
+     "error"
+    ],
+    "title": "ErrorResponse",
+    "type": "object"
+   },
+   "Example": {
+    "properties": {
+     "disposition": {
+      "title": "Disposition",
+      "type": "string"
+     },
+     "domain": {
+      "enum": [
+       "pm25",
+       "weather"
+      ],
+      "title": "Domain",
+      "type": "string"
+     },
+     "entity_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Entity Id"
+     },
+     "fault": {
+      "title": "Fault",
+      "type": "string"
+     },
+     "flags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Flags",
+      "type": "array"
+     },
+     "processed_value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Processed Value"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "received_readable": {
+      "default": true,
+      "title": "Received Readable",
+      "type": "boolean"
+     },
+     "received_unit": {
+      "title": "Received Unit"
+     },
+     "received_value": {
+      "title": "Received Value"
+     },
+     "reference_value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference Value"
+     },
+     "repairs": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Repairs",
+      "type": "array"
+     },
+     "time": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Time"
+     },
+     "variable": {
+      "title": "Variable",
+      "type": "string"
+     }
+    },
+    "required": [
+     "fault",
+     "domain",
+     "variable",
+     "disposition"
+    ],
+    "title": "Example",
+    "type": "object"
+   },
+   "Forecast": {
+    "properties": {
+     "horizon_hours": {
+      "title": "Horizon Hours",
+      "type": "integer"
+     },
+     "input_cutoff": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Input Cutoff"
+     },
+     "model_id": {
+      "title": "Model Id",
+      "type": "string"
+     },
+     "origin": {
+      "format": "date-time",
+      "title": "Origin",
+      "type": "string"
+     },
+     "prediction_ug_m3": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Prediction Ug M3"
+     },
+     "station_id": {
+      "title": "Station Id",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "ready",
+       "empty",
+       "stale",
+       "recomputing",
+       "unavailable",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "valid_time": {
+      "format": "date-time",
+      "title": "Valid Time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "station_id",
+     "origin",
+     "horizon_hours",
+     "valid_time",
+     "prediction_ug_m3",
+     "model_id",
+     "status"
+    ],
+    "title": "Forecast",
+    "type": "object"
+   },
+   "ForecastsResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/Forecast"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "ForecastsResponse",
+    "type": "object"
+   },
+   "HistoryResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/Pm25Row"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     },
+     "page": {
+      "$ref": "#/components/schemas/Page"
+     }
+    },
+    "required": [
+     "meta",
+     "data",
+     "page"
+    ],
+    "title": "HistoryResponse",
+    "type": "object"
+   },
+   "Latest": {
+    "properties": {
+     "latest_observation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Pm25Row"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "latest_usable": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Pm25Row"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "latest_observation",
+     "latest_usable"
+    ],
+    "title": "Latest",
+    "type": "object"
+   },
+   "LatestResponse": {
+    "properties": {
+     "data": {
+      "$ref": "#/components/schemas/Latest"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "LatestResponse",
+    "type": "object"
+   },
+   "Meta": {
+    "properties": {
+     "cutoff_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cutoff Id"
+     },
+     "demo": {
+      "title": "Demo",
+      "type": "boolean"
+     },
+     "event_time_end": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event Time End"
+     },
+     "event_time_start": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event Time Start"
+     },
+     "execution": {
+      "default": [],
+      "items": {
+       "enum": [
+        "batch",
+        "speed"
+       ],
+       "type": "string"
+      },
+      "title": "Execution",
+      "type": "array"
+     },
+     "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+     },
+     "generation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation Id"
+     },
+     "processing_lag_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Processing Lag Reason"
+     },
+     "processing_lag_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Processing Lag Seconds"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunInfo"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "enum": [
+         "live",
+         "experiment"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope"
+     },
+     "source_age_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Age Reason"
+     },
+     "source_age_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Age Seconds"
+     },
+     "status": {
+      "enum": [
+       "ready",
+       "empty",
+       "stale",
+       "recomputing",
+       "unavailable",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "demo",
+     "generated_at",
+     "status"
+    ],
+    "title": "Meta",
+    "type": "object"
+   },
+   "ModelMetrics": {
+    "properties": {
+     "horizons": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Horizons",
+      "type": "array"
+     },
+     "model_id": {
+      "title": "Model Id",
+      "type": "string"
+     },
+     "split": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Split"
+     }
+    },
+    "required": [
+     "model_id"
+    ],
+    "title": "ModelMetrics",
+    "type": "object"
+   },
+   "ModelMetricsResponse": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModelMetrics"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "ModelMetricsResponse",
+    "type": "object"
+   },
+   "Page": {
+    "properties": {
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Cursor"
+     }
+    },
+    "required": [
+     "limit"
+    ],
+    "title": "Page",
+    "type": "object"
+   },
+   "Pm25Row": {
+    "properties": {
+     "coverage": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null means unknown; 0 means measured zero",
+      "title": "Coverage"
+     },
+     "coverage_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Coverage Reason"
+     },
+     "dependency_version": {
+      "title": "Dependency Version"
+     },
+     "execution": {
+      "anyOf": [
+       {
+        "enum": [
+         "batch",
+         "speed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Execution"
+     },
+     "generation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation Id"
+     },
+     "hour_start": {
+      "format": "date-time",
+      "title": "Hour Start",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "observation_count": {
+      "default": 0,
+      "title": "Observation Count",
+      "type": "integer"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "station_id": {
+      "title": "Station Id",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "ready",
+       "empty",
+       "stale",
+       "recomputing",
+       "unavailable",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "usable": {
+      "title": "Usable",
+      "type": "boolean"
+     },
+     "value_ug_m3": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value Ug M3"
+     },
+     "warnings": {
+      "default": [],
+      "items": {},
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "key",
+     "station_id",
+     "hour_start",
+     "value_ug_m3",
+     "usable",
+     "status"
+    ],
+    "title": "Pm25Row",
+    "type": "object"
+   },
+   "QualityRecord": {
+    "properties": {
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "disposition": {
+      "enum": [
+       "accepted",
+       "quarantined"
+      ],
+      "title": "Disposition",
+      "type": "string"
+     },
+     "domain": {
+      "title": "Domain",
+      "type": "string"
+     },
+     "event_time": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event Time"
+     },
+     "fields": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/RecordField"
+      },
+      "title": "Fields",
+      "type": "array"
+     },
+     "flags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Flags",
+      "type": "array"
+     },
+     "kinds": {
+      "items": {
+       "enum": [
+        "repair",
+        "quarantine",
+        "flag"
+       ],
+       "type": "string"
+      },
+      "title": "Kinds",
+      "type": "array"
+     },
+     "location_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location Id"
+     },
+     "payload_sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Payload Sha256"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "record_id": {
+      "title": "Record Id",
+      "type": "string"
+     },
+     "repairs": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Repairs",
+      "type": "array"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "station_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Station Id"
+     },
+     "usable": {
+      "title": "Usable",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "record_id",
+     "domain",
+     "kinds",
+     "disposition",
+     "usable"
+    ],
+    "title": "QualityRecord",
+    "type": "object"
+   },
+   "QualityRecordsResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/QualityRecord"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     },
+     "page": {
+      "$ref": "#/components/schemas/Page"
+     }
+    },
+    "required": [
+     "meta",
+     "data",
+     "page"
+    ],
+    "title": "QualityRecordsResponse",
+    "type": "object"
+   },
+   "QualitySummary": {
+    "properties": {
+     "domains": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/DomainSummary"
+      },
+      "title": "Domains",
+      "type": "object"
+     }
+    },
+    "required": [
+     "domains"
+    ],
+    "title": "QualitySummary",
+    "type": "object"
+   },
+   "QualitySummaryResponse": {
+    "properties": {
+     "data": {
+      "$ref": "#/components/schemas/QualitySummary"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "QualitySummaryResponse",
+    "type": "object"
+   },
+   "RecordField": {
+    "properties": {
+     "canonical_unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Canonical Unit"
+     },
+     "canonical_value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Canonical Value"
+     },
+     "flags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Flags",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "received_unit": {
+      "title": "Received Unit"
+     },
+     "received_value": {
+      "title": "Received Value"
+     },
+     "repairs": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Repairs",
+      "type": "array"
+     },
+     "usable": {
+      "title": "Usable",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "usable"
+    ],
+    "title": "RecordField",
+    "type": "object"
+   },
+   "RunInfo": {
+    "properties": {
+     "comparison_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comparison Id"
+     },
+     "metadata_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Metadata Reason"
+     },
+     "mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mode"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "snapshot_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot Id"
+     }
+    },
+    "required": [
+     "run_id"
+    ],
+    "title": "RunInfo",
+    "type": "object"
+   },
+   "RunRef": {
+    "properties": {
+     "deliveries": {
+      "title": "Deliveries",
+      "type": "integer"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "deliveries"
+    ],
+    "title": "RunRef",
+    "type": "object"
+   },
+   "Series": {
+    "properties": {
+     "domain": {
+      "enum": [
+       "pm25",
+       "weather"
+      ],
+      "title": "Domain",
+      "type": "string"
+     },
+     "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+     },
+     "points": {
+      "items": {
+       "$ref": "#/components/schemas/SeriesPoint"
+      },
+      "title": "Points",
+      "type": "array"
+     },
+     "source_id": {
+      "title": "Source Id",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     },
+     "variable": {
+      "title": "Variable",
+      "type": "string"
+     }
+    },
+    "required": [
+     "domain",
+     "entity_id",
+     "source_id",
+     "variable",
+     "points"
+    ],
+    "title": "Series",
+    "type": "object"
+   },
+   "SeriesPoint": {
+    "properties": {
+     "flags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Flags",
+      "type": "array"
+     },
+     "noisy": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Noisy"
+     },
+     "noisy_raw": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Noisy Raw"
+     },
+     "noisy_raw_text": {
+      "title": "Noisy Raw Text"
+     },
+     "noisy_raw_unit": {
+      "title": "Noisy Raw Unit"
+     },
+     "normal": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Normal"
+     },
+     "repairs": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Repairs",
+      "type": "array"
+     },
+     "state": {
+      "enum": [
+       "unchanged",
+       "repaired",
+       "unusable",
+       "corrected",
+       "quarantined",
+       "omitted"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "time": {
+      "format": "date-time",
+      "title": "Time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "time",
+     "normal",
+     "noisy_raw",
+     "noisy",
+     "state"
+    ],
+    "title": "SeriesPoint",
+    "type": "object"
+   },
+   "Station": {
+    "properties": {
+     "country_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Country Code"
+     },
+     "latitude": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Latitude"
+     },
+     "locality": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Source label, not a verified boundary",
+      "title": "Locality"
+     },
+     "longitude": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Longitude"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "station_id": {
+      "title": "Station Id",
+      "type": "string"
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timezone"
+     },
+     "weather_location_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weather Location Id"
+     }
+    },
+    "required": [
+     "station_id"
+    ],
+    "title": "Station",
+    "type": "object"
+   },
+   "StationsResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/Station"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     },
+     "page": {
+      "$ref": "#/components/schemas/Page"
+     }
+    },
+    "required": [
+     "meta",
+     "data",
+     "page"
+    ],
+    "title": "StationsResponse",
+    "type": "object"
+   },
+   "WeatherResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/WeatherRow"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     },
+     "page": {
+      "$ref": "#/components/schemas/Page"
+     }
+    },
+    "required": [
+     "meta",
+     "data",
+     "page"
+    ],
+    "title": "WeatherResponse",
+    "type": "object"
+   },
+   "WeatherRow": {
+    "properties": {
+     "available_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Available At"
+     },
+     "dependency_version": {
+      "title": "Dependency Version"
+     },
+     "execution": {
+      "anyOf": [
+       {
+        "enum": [
+         "batch",
+         "speed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Execution"
+     },
+     "generation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation Id"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "lead_time_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "valid_time minus available_at",
+      "title": "Lead Time Seconds"
+     },
+     "location_id": {
+      "title": "Location Id",
+      "type": "string"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "status": {
+      "enum": [
+       "ready",
+       "empty",
+       "stale",
+       "recomputing",
+       "unavailable",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "valid_time": {
+      "format": "date-time",
+      "title": "Valid Time",
+      "type": "string"
+     },
+     "variables": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/WeatherValue"
+      },
+      "title": "Variables",
+      "type": "object"
+     }
+    },
+    "required": [
+     "key",
+     "location_id",
+     "model",
+     "valid_time",
+     "variables",
+     "status"
+    ],
+    "title": "WeatherRow",
+    "type": "object"
+   },
+   "WeatherValue": {
+    "properties": {
+     "flags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Flags",
+      "type": "array"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     },
+     "usable": {
+      "title": "Usable",
+      "type": "boolean"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "value",
+     "usable"
+    ],
+    "title": "WeatherValue",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "title": "Urban air quality product API",
+  "version": "1.0.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/v1/comparisons": {
+   "get": {
+    "operationId": "comparisons_api_v1_comparisons_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComparisonsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Comparisons"
+   }
+  },
+  "/api/v1/comparisons/{comparison_id}": {
+   "get": {
+    "operationId": "comparison_api_v1_comparisons__comparison_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "comparison_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Comparison Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "rule_version",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Rule Version"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComparisonResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Comparison"
+   }
+  },
+  "/api/v1/forecasts": {
+   "get": {
+    "operationId": "forecasts_api_v1_forecasts_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "station_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Station Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "origin",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Origin"
+      }
+     },
+     {
+      "in": "query",
+      "name": "horizon",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 24,
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Horizon"
+      }
+     },
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ForecastsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Forecasts"
+   }
+  },
+  "/api/v1/models/{model_id}/metrics": {
+   "get": {
+    "operationId": "model_metrics_api_v1_models__model_id__metrics_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "model_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Model Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelMetricsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Model Metrics"
+   }
+  },
+  "/api/v1/quality/records": {
+   "get": {
+    "operationId": "quality_records_api_v1_quality_records_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "domain",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "pm25",
+          "weather"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "repair",
+          "quarantine",
+          "flag"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Kind"
+      }
+     },
+     {
+      "in": "query",
+      "name": "reason",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Reason"
+      }
+     },
+     {
+      "in": "query",
+      "name": "rule_version",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Rule Version"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 2048,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QualityRecordsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Quality Records"
+   }
+  },
+  "/api/v1/quality/summary": {
+   "get": {
+    "operationId": "quality_summary_api_v1_quality_summary_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "start",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "End"
+      }
+     },
+     {
+      "in": "query",
+      "name": "domain",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "pm25",
+          "weather"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QualitySummaryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Quality Summary"
+   }
+  },
+  "/api/v1/stations": {
+   "get": {
+    "operationId": "stations_api_v1_stations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "country",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[A-Z]{2}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Country"
+      }
+     },
+     {
+      "in": "query",
+      "name": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Query"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 2048,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StationsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Stations"
+   }
+  },
+  "/api/v1/stations/{station_id}/history": {
+   "get": {
+    "operationId": "history_api_v1_stations__station_id__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "station_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Station Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "Start",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "End",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 2048,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HistoryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "History"
+   }
+  },
+  "/api/v1/stations/{station_id}/latest": {
+   "get": {
+    "operationId": "latest_api_v1_stations__station_id__latest_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "station_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Station Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LatestResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Latest"
+   }
+  },
+  "/api/v1/weather": {
+   "get": {
+    "operationId": "weather_api_v1_weather_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "location_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Location Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "Start",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "End",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Model"
+      }
+     },
+     {
+      "in": "query",
+      "name": "available_before",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Available Before"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 2048,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WeatherResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Weather"
+   }
+  },
+  "/health/live": {
+   "get": {
+    "operationId": "live_health_live_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Live Health Live Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Live"
+   }
+  },
+  "/health/ready": {
+   "get": {
+    "operationId": "ready_health_ready_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "503": {
+      "description": "A required dependency is missing"
+     }
+    },
+    "summary": "Ready"
+   }
+  }
+ }
+}
