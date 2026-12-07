@@ -16,10 +16,10 @@ not a claim that external services are currently running.
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
 | Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
 | Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
-| Batch and serving (P5) | `streaming/quality_batch.py`, `products.py`, `spark_products.py`, `database/products.py`, `database/serving.py`: frozen-cutoff rebuild, immutable generations, reconciled reads | Real archive/HDFS/Kubernetes run; speed-side wiring (P4), so serving is batch-only until then |
-| API/ML/UI | `api/quality.py`, `ml/quality_features.py`, dashboard notes | Product implementation pending |
-| Raw archive | `streaming/archive.py`: lossless Parquet, chained manifests, cutoff document; crash-tested with real Kafka and a small HDFS | Running on the cluster; measured lag |
-| Deployment | Compose profiles with local Spark; K3s manifests in `deploy/k3s`, validated offline only | First cluster run: executor pods, volumes, restarts, measurements |
+| Batch | `streaming/quality_batch.py` | Placeholder, raises `NotImplementedError` |
+| API/UI (P6, synthetic only) | `api/` FastAPI routes, report builder and opt-in demo; `dashboard/` React views; both images | Run on P5 output and real MongoDB |
+| ML | `ml/quality_features.py` | Placeholder |
+| Deployment | Compose profiles with local Spark | K3s, HDFS, real Spark executor pods and persistent volumes |
 
 ## Preserve these behaviors
 
@@ -56,8 +56,8 @@ validator lives in `streaming/source_contracts.py` and remains available from
 
 Source envelope v1, serving MongoDB schema v2 and quality wrapper/schema v1 are
 different version domains. Quality Spark stores decisions and receipts, not a
-completed hourly speed product. API and ML placeholders are not runnable product
-services in the current package configuration.
+completed hourly speed product. The API runs, but product routes answer 503 until
+the P5 resolver exists; the ML module is a placeholder.
 
 Most service behavior is unit-tested using fakes. Do not claim a real integration
 suite merely because documentation mentions an environment toggle.

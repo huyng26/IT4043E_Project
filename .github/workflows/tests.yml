@@ -27,3 +27,32 @@ jobs:
         run: python -m streaming.replay --strict data/sample_measurements.jsonl > /dev/null
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[api]" httpx
+      - name: API contract tests
+        run: python -m unittest -v tests.test_api_core tests.test_api_routes
+
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build

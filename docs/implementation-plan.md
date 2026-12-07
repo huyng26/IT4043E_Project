@@ -280,6 +280,11 @@ compatible prior generation only if per-key freshness guards still apply.
 
 **Depends on:** P5 for integrated acceptance; contract/mock work may start earlier.
 
+**Status 2026-12-07:** P6.1–P6.4 implemented and tested on synthetic data; P6.5 has
+API contract and dashboard component tests plus a manual demo-mode browser check.
+The gate stays open until the workflows run on P5 output. See the
+[handoff](evidence/p6-api-dashboard-handoff.md).
+
 Tasks:
 
 - **P6.1:** Package a FastAPI service with validated scope/run/window parameters,
