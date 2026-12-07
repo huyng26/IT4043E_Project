@@ -17,7 +17,8 @@ not a claim that external services are currently running.
 | Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
 | Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
 | Batch | `streaming/quality_batch.py` | Placeholder, raises `NotImplementedError` |
-| API/ML/UI | `api/quality.py`, `ml/quality_features.py`, dashboard notes | Product implementation pending |
+| API/UI (P6, synthetic only) | `api/` FastAPI routes, report builder and opt-in demo; `dashboard/` React views; both images | Run on P5 output and real MongoDB |
+| ML | `ml/quality_features.py` | Placeholder |
 | Deployment | Compose profiles with local Spark | K3s, HDFS, real Spark executor pods and persistent volumes |
 
 ## Preserve these behaviors
@@ -55,8 +56,8 @@ validator lives in `streaming/source_contracts.py` and remains available from
 
 Source envelope v1, serving MongoDB schema v2 and quality wrapper/schema v1 are
 different version domains. Quality Spark stores decisions and receipts, not a
-completed hourly speed product. API and ML placeholders are not runnable product
-services in the current package configuration.
+completed hourly speed product. The API runs, but product routes answer 503 until
+the P5 resolver exists; the ML module is a placeholder.
 
 Most service behavior is unit-tested using fakes. Do not claim a real integration
 suite merely because documentation mentions an environment toggle.
