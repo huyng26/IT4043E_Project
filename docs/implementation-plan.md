@@ -248,6 +248,10 @@ late correction, concurrent recompute, source stale/processor fresh and the reve
 
 **Depends on:** P4 and committed archive support.
 
+**Status (2026-12-07):** P5.1–P5.6 implemented and tested on synthetic archives, ahead of
+P4; see the [handoff](evidence/p5-batch-serving-handoff.md). Acceptance stays open: it
+needs real archive data on the cluster, and P4 for speed/batch agreement.
+
 Tasks:
 
 - **P5.1:** Implement `streaming/quality_batch.py` using shared rules and a frozen

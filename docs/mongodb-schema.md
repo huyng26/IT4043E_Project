@@ -1,8 +1,8 @@
 # MongoDB storage contracts
 
-**Implemented:** serving schema v2 and experiment quality schema v1.
-**Target:** separate versioned hourly products, dependency state, batch generations
-and predictions. `database.MongoDB` is the existing persistence boundary; it owns
+**Implemented:** serving schema v2, experiment quality schema v1 and product schema v1
+(batch generations, products and dependency state).
+**Target:** predictions and other P7+ collections. `database.MongoDB` is the existing persistence boundary; it owns
 connections, validators/indexes and guarded writes, not polling or scheduling.
 
 ## Database roles
@@ -105,22 +105,37 @@ Repeated publication adds receipts without changing the terminal decision.
 Target cluster/dataset scoping must prevent coordinate collisions across topic
 recreation or independent environments.
 
-## Target product collections — P4/P5/P7
+## Implemented product collections — schema v1 (P5)
+
+`database/products.py` creates these, with strict validators, in the live serving or the
+experiment database, and records `product_schema` (version and scope) in `control`. A
+database of the other scope is refused. Serving v2 and quality v1 are unchanged.
+
+| Collection | Identity | State |
+| --- | --- | --- |
+| `batch_generations` | Generation ID | Frozen input manifest and its hash, `building`/`validated`/`failed`, owner token, attempts, counts, transport counts |
+| `active_generations` | `scope\|run\|rule` | Compare-and-swap pointer (generation ID and revision) with the manifest minus its file list |
+| `promoted_rules` | `scope\|run` | Rule version that is served |
+| `batch_hourly_views` | Generation + key | Immutable PM2.5 station-hour, including explicit nulls; content hash |
+| `batch_weather_views` | Generation + key | Immutable weather row with all vintages, newest first; content hash |
+| `quality_summaries` | Generation + domain + hour | Delivery/repair/flag/quarantine counts and expected sensor-hours |
+| `key_dependencies` | Scope + run + key | `input_version`, `pending`, `dirty`, highest offset per topic/epoch/partition, context versions, and the embedded speed product per rule version |
+| `speed_frontiers` | `scope\|run` | Applied offset prefix per topic/epoch/partition |
+
+Nothing writes the last two until P4. Earlier proposals of `input_changes`,
+`speed_hourly_views` and `speed_weather_views` are replaced by `key_dependencies`: one
+document makes conditional publication atomic. Vintage times are fixed-width UTC text
+with microseconds, because BSON dates hold only milliseconds. Names taken from input
+(variables, flags) are stored as values, never as field names. Generations are kept;
+there is no deletion policy yet.
+
+## Target product collections — P7 and later
 
 Names below are proposed and require validators, index tests and migrations.
 
 | Collection | Proposed unique key | Required state |
 | --- | --- | --- |
 | `experiment_runs` | Run ID | Comparison/mode/snapshot/rules/config, immutable |
-| `input_changes` | Scope + broker identity + affected key | Pending/applied state for recoverable invalidation |
-| `key_dependencies` | Scope/run/rule/product key | Input version, pending/dirty state, applied frontier and context versions |
-| `speed_hourly_views` | Scope/run/rule/station/hour | Complete product at dependency version; explicit null/coverage |
-| `speed_weather_views` | Scope/run/rule/location/model/time/selection context | Per-variable usability and vintage lineage |
-| `batch_generations` | Generation ID | Manifest/cutoff/hash, building/validated status |
-| `batch_hourly_views` | Generation + product key | Immutable PM2.5 products including invalidations |
-| `batch_weather_views` | Generation + weather product key | Immutable vintage-aware weather products |
-| `active_generations` | Scope/run/rule/product family | CAS-controlled pointer to validated generation |
-| `quality_summaries` | Scope/run/rule/window/domain/generation-or-input-version | Derived retry-safe counts/coverage |
 | `models` | Model version | Artifact reference, split/feature lineage and metrics |
 | `predictions` | Scope/run/station/origin/horizon/model | Prediction, input cutoff and quality status |
 | `graph_results` | Graph version + entity ID | Optional P9 output |
