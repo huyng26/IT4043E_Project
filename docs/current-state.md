@@ -11,14 +11,15 @@ not a claim that external services are currently running.
 | Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter and wrapper v2 |
 | Reliability | Durable jobs, leases, API budgets, captured responses, cursors, ACK-driven outbox | Automated Kubernetes recovery evidence |
 | Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility and distributed quality-aware aggregation |
-| Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | HDFS archive and hourly speed products |
+| Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | Hourly speed products |
 | Serving storage | `database/`: schema v2, immutable revisions, guarded current/latest facts, weather vintages | Coverage products, batch generations, reconciled reads |
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
 | Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
 | Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
 | Batch | `streaming/quality_batch.py` | Placeholder, raises `NotImplementedError` |
 | API/ML/UI | `api/quality.py`, `ml/quality_features.py`, dashboard notes | Product implementation pending |
-| Deployment | Compose profiles with local Spark | K3s, HDFS, real Spark executor pods and persistent volumes |
+| Raw archive | `streaming/archive.py`: lossless Parquet, chained manifests, cutoff document; crash-tested with real Kafka and a small HDFS | Running on the cluster; measured lag |
+| Deployment | Compose profiles with local Spark; K3s manifests in `deploy/k3s`, validated offline only | First cluster run: executor pods, volumes, restarts, measurements |
 
 ## Preserve these behaviors
 
