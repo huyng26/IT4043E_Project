@@ -1,0 +1,15 @@
+# Archive one experiment run after its replay has been published, then exit.
+# Kafka retains other runs on the same topic; they are archived too, because only
+# the complete offset range is verifiable. Consumers select by wrapper run ID.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: archive-experiment-params
+    literals:
+      - RUN_ID=REPLACE-ME
+      - TOPICS=quality_replay_noisy

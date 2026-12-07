@@ -17,6 +17,8 @@ streaming = [
     "python-dotenv>=1.0,<2",
     "pyspark==3.5.8",
 ]
+# Only the offline manifest checks in tests/test_deploy.py.
+deploy = ["pyyaml>=6,<7"]
 
 [build-system]
 requires = ["setuptools>=68"]
