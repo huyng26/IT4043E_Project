@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!models.py
+!api
+!collectors
+!database
+!streaming
+**/__pycache__
