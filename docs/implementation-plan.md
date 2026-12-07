@@ -171,6 +171,10 @@ and changed contract versions. **Boundary:** no claim of distributed correctness
 
 **Depends on:** P0/P1 contracts. P2 can proceed independently after interfaces freeze.
 
+**Status (2026-12-07):** code for P3.1 and P3.3–P3.6 is implemented; P3.2 and P3.7
+are not started. The gate is **open**: nothing has run on Kubernetes. See the
+[P3 handoff](evidence/p3-k3s-archive-handoff.md).
+
 Tasks:
 
 - **P3.1:** Prepare proposed `deploy/k3s/` manifests, images, namespace/service
@@ -243,6 +247,10 @@ late correction, concurrent recompute, source stale/processor fresh and the reve
 ## P5 — Batch rebuild and reconciled serving
 
 **Depends on:** P4 and committed archive support.
+
+**Status (2026-12-07):** P5.1–P5.6 implemented and tested on synthetic archives, ahead of
+P4; see the [handoff](evidence/p5-batch-serving-handoff.md). Acceptance stays open: it
+needs real archive data on the cluster, and P4 for speed/batch agreement.
 
 Tasks:
 

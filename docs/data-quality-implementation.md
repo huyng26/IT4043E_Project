@@ -18,7 +18,7 @@ new plan to existing code; it replaces the earlier numbered quality-only roadmap
 | `streaming/quality/dispatcher.py` | Exact topic/wrapper validation, isolated writes | Coordinated new allowlist, v2 dispatch, rule selection — P1/P4 |
 | `streaming/quality_spark.py` | Experiment decisions/receipts in Spark | Shared distributed quality products and resources — P4 |
 | `database/quality_schema.py` | Quality v1 collections and live DB guard | Versioned decision/product additions — P2/P4/P5 |
-| `streaming/quality_batch.py` | Placeholder | Fixed-cutoff rebuild and generation publication — P5 |
+| `streaming/quality_batch.py` | Implemented, synthetic input only | Real archive run — P5 gate; see [batch/serving](batch-serving.md) |
 | `api/quality.py` | Placeholder | Bounded quality/comparison API — P6 |
 | `ml/quality_features.py` | Placeholder | Availability-aware quality features — P7 |
 | `dashboard/quality/README.md` | Requirements | React comparison views — P6 |

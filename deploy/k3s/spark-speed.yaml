@@ -1,0 +1,57 @@
+# The existing live speed job as a client-mode Spark driver. It asks Kubernetes for
+# two executor pods, one per node (config/spark-cluster.conf, executor-template.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-speed
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # two drivers must never share one checkpoint
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spark-speed
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spark-speed
+    spec:
+      serviceAccountName: spark-driver
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: driver
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args: [driver, streaming.spark]
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
+            - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
+            - {name: STREAMING_CHECKPOINT_LOCATION, value: "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v1"}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - secretRef: {name: mongo-app}
+          ports:
+            - {name: driver, containerPort: 7078}
+            - {name: blocks, containerPort: 7079}
+            - {name: ui, containerPort: 4040}
+          resources:
+            requests: {cpu: 300m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+          readinessProbe:
+            httpGet: {path: /api/v1/version, port: ui}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /etc/spark-k8s}
+      volumes:
+        - name: config
+          configMap:
+            name: spark-config

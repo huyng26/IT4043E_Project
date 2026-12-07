@@ -1,0 +1,39 @@
+# Zero replicas on purpose: the OpenAQ key and quota are shared, so only one
+# crawler may run anywhere. Scale to 1 after stopping every other one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: collector
+          image: urban-air-quality-crawler:local
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef: {name: app-config}
+            - secretRef: {name: mongo-app}
+            - secretRef: {name: openaq}
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 640Mi}
+          readinessProbe:
+            exec:
+              command: [python, -c, "from database import MongoDB; db=MongoDB(); assert db.ping(); db.close()"]
+            periodSeconds: 60
+            timeoutSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false

@@ -22,6 +22,8 @@ api = [
     "uvicorn>=0.30,<1",
     "pymongo>=4.10,<5",
 ]
+# Only the offline manifest checks in tests/test_deploy.py.
+deploy = ["pyyaml>=6,<7"]
 
 [build-system]
 requires = ["setuptools>=68"]

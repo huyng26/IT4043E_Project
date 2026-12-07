@@ -1,0 +1,52 @@
+# Apply with `kubectl apply -k deploy/k3s` after the preflight in docs/operations.md.
+# Secrets are created separately (see secrets/); none are stored here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - network-policy.yaml
+  - storage.yaml
+  - kafka.yaml
+  - mongodb.yaml
+  - hdfs.yaml
+  - init-jobs.yaml
+  - spark-speed.yaml
+  - archiver.yaml
+  - collector.yaml
+  - serving.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: urban-air
+    includeTemplates: true
+# Stable names: the Jobs under jobs/ mount the same ConfigMaps. Restart a workload
+# after editing its config (`kubectl rollout restart`).
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: app-config
+    literals:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - MONGO_DATABASE=urban_air_quality
+      - MONGO_COLLECTOR_DATABASE=urban_air_quality_collector
+      - QUALITY_MONGO_DATABASE=urban_air_quality_quality
+      - ARCHIVE_ROOT=hdfs://hdfs-namenode:8020/urban-air
+  - name: spark-config
+    files:
+      - spark-defaults.conf=config/spark-cluster.conf
+      - executor-template.yaml=config/executor-template.yaml
+  - name: spark-local-config
+    files:
+      - spark-defaults.conf=config/spark-local.conf
+  - name: hdfs-config
+    files:
+      - config/core-site.xml
+      - config/hdfs-site.xml
+  - name: init-scripts
+    files:
+      - config/format-namenode.sh
+      - config/create-topics.sh
+      - config/init-hdfs.sh
+      - config/init-mongo-users.js
+      - config/init-schema.py
