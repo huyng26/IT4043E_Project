@@ -1,0 +1,17 @@
+# One bounded batch rebuild. Edit the parameters, pause the speed job, delete the
+# previous Job, then `kubectl apply -k deploy/k3s/jobs/batch` (docs/operations.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: batch-params
+    literals:
+      - DATASET=live
+      - RUN_ID=live
+      - DATABASE=urban_air_quality # experiments: urban_air_quality_quality
+      - GENERATION=REPLACE-ME
+      - RULE_VERSION=rules-v2

@@ -1,0 +1,20 @@
+# Spark driver/executor image for Kubernetes. Build the base first:
+#   docker build -f Dockerfile.spark -t urban-air-quality-spark:local .
+#   docker build -f deploy/docker/Dockerfile.spark-k8s -t urban-air-quality-spark-k8s:local deploy/docker
+FROM urban-air-quality-spark:local
+
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+# Executors receive no --packages, so the Kafka connector must be on the static
+# classpath. The other resolved jars already ship with Spark.
+RUN ln -s /usr/local/lib/python3.11/site-packages/pyspark /opt/spark \
+    && cd /home/streaming/.ivy2/jars \
+    && cp org.apache.spark_spark-sql-kafka-0-10_2.12-*.jar \
+          org.apache.spark_spark-token-provider-kafka-0-10_2.12-*.jar \
+          org.apache.kafka_kafka-clients-*.jar \
+          org.apache.commons_commons-pool2-*.jar /opt/spark/jars/ \
+    && chmod 644 /opt/spark/jars/*.jar
+COPY --chmod=755 spark-entrypoint.sh /opt/spark-entrypoint.sh
+ENV SPARK_HOME=/opt/spark SPARK_KAFKA_PACKAGE=""
+USER streaming
+ENTRYPOINT ["/opt/spark-entrypoint.sh"]

@@ -70,10 +70,11 @@ The CLI's topic-prefix allowance is currently broader than exact dispatcher
 support. Keep the default topic until P1 changes validation/dispatch together.
 See [quality handoff](quality-handoff.md) for runnable commands.
 
-## Target archive query — P3
+## Archive query — P3
 
-A separate query archives every live/experiment record before quality filtering.
-It preserves raw bytes, keys, headers and broker coordinates and commits verified
+`streaming.archive` is implemented; see [operations](operations.md#raw-archive) for
+commands. A separate query archives every live/experiment record before quality
+filtering. It preserves raw bytes, keys, headers and broker coordinates and commits verified
 contiguous ranges. Its checkpoint is independent of speed processing.
 
 Do not derive archive progress from the MongoDB projection checkpoint. Crash-safe

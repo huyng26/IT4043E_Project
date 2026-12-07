@@ -1,0 +1,17 @@
+# Spark fills in the image, resources, command and labels.
+apiVersion: v1
+kind: Pod
+spec:
+  enableServiceLinks: false
+  automountServiceAccountToken: false
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          spark-role: executor
+  containers:
+    - name: spark-kubernetes-executor
+      securityContext:
+        allowPrivilegeEscalation: false
