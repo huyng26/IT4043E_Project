@@ -1,0 +1,97 @@
+.station-map {
+  --map-water: #e6eff5;
+  --map-land: #ceded5;
+  --map-coast: #a3b8ae;
+  --map-marker: #174f80;
+  --map-current: #895e17;
+  --map-marker-text: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .station-map {
+    --map-water: #172b39;
+    --map-land: #2f4843;
+    --map-coast: #667f72;
+    --map-marker: #246b9d;
+    --map-current: #8b6525;
+  }
+}
+
+.station-map-frame {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.station-map-canvas {
+  height: clamp(280px, 50vw, 455px);
+  background-color: var(--map-water);
+  font-family: inherit;
+}
+
+.station-map-controls {
+  position: absolute;
+  z-index: 1000;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 5px;
+}
+
+.station-map-controls button {
+  min-inline-size: 36px;
+  box-shadow: 0 1px 4px #0002;
+}
+
+.station-map-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.station-pin {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background-color: var(--map-marker);
+  box-shadow: 0 1px 6px #0006;
+  color: var(--map-marker-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.station-pin:not(.station-pin-group) span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.station-pin.is-selected {
+  background-color: var(--map-current);
+  outline: 2px solid var(--map-current);
+  outline-offset: 1px;
+}
+
+.station-pin:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.station-map-choices {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.station-map-choices button {
+  width: 100%;
+  text-align: left;
+}
