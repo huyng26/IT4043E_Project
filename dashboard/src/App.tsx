@@ -120,7 +120,14 @@ export function App() {
           stations.error ? <Notice kind="error" title="Could not load stations">{stations.error.message}</Notice>
             : stations.loading ? <p className="loading" role="status">Loading stations…</p>
               : <Notice title="No station to show">{stations.data?.meta.reason ?? "The catalog is empty."}</Notice>
-        ) : view === "monitoring" ? <Monitoring {...filters} station={station!} />
+        ) : view === "monitoring" ? (
+          <Monitoring
+            {...filters}
+            station={station!}
+            catalog={catalog}
+            onChooseStation={setStationId}
+          />
+        )
           : view === "comparison" ? <Comparison list={comparisons} refresh={refresh} />
             : view === "quality" ? <Quality key={source} {...filters} />
               : <Forecast {...filters} station={station!} />}

@@ -4,12 +4,25 @@ import { Chart, hours, segments } from "../Chart";
 import { HOUR, duration, label, number, percent, useTime } from "../format";
 import type { Latest, Pm25Row, Reply, Station, WeatherRow } from "../types";
 import { Card, Loaded, Notice, Provenance, StatusChip, Tile } from "../ui";
+import { StationMap } from "./StationMap";
 
-type Props = Filters & { station: Station };
+type Props = Filters & {
+  station: Station;
+  catalog: Station[];
+  onChooseStation: (stationId: string) => void;
+};
 
 const WEATHER = ["temperature_2m", "relative_humidity_2m", "wind_speed_10m"];
 
-export function Monitoring({ scope, runId, station, days, refresh }: Props) {
+export function Monitoring({
+  scope,
+  runId,
+  station,
+  days,
+  refresh,
+  catalog,
+  onChooseStation,
+}: Props) {
   const format = useTime();
   const base = `/api/v1/stations/${encodeURIComponent(station.station_id)}`;
   const latest = useApi<Reply<Latest>>(url(`${base}/latest`, { scope, run_id: runId }), refresh);
@@ -29,7 +42,7 @@ export function Monitoring({ scope, runId, station, days, refresh }: Props) {
       ? url("/api/v1/weather", { scope, run_id: runId, location_id: station.weather_location_id, ...window, limit: 1000 })
       : null, refresh, getAllPages);
 
-  return (
+  const readings = (
     <Loaded load={latest} what={`data for ${station.name ?? station.station_id}`}>
       {({ data, meta }) => {
         const { latest_observation: observed, latest_usable: usable } = data;
@@ -64,6 +77,18 @@ export function Monitoring({ scope, runId, station, days, refresh }: Props) {
         );
       }}
     </Loaded>
+  );
+
+  return (
+    <>
+      <StationMap
+        key={runId ?? scope}
+        stations={catalog}
+        selected={station}
+        onChoose={onChooseStation}
+      />
+      {readings}
+    </>
   );
 }
 
