@@ -100,6 +100,11 @@ Observation products are never interpolated. In the training pipeline:
 - **Promotion gate (`promotion_decision`)**: promote the learned model only if on validation (common cohort with persistence) it beats persistence MAE on at least `--promotion-share` (default 75%) of evaluable horizons (≥20 common targets each, ≥12 evaluable horizons) AND has a lower overall validation MAE. Otherwise `serving_policy = "persistence"`, and predictions are published under the explicit label `persistence:<model_id>`.
 - **MongoDB (`database/forecasts.py`)**: `models` (immutable card, metrics, artifact path, `promoted`, `serving_policy`, `serving` flag) and `predictions` (unique on `(scope, run_id, station_id, origin, horizon_hours, model_id)` with `prediction_ug_m3`, `valid_time`, `input_cutoff`, `produced_at`, `quality_status`, `feature_version`, `content_sha256`), isolated between live and experiment databases.
 - **API**: `/api/v1/forecasts` serves the active model's (or requested model's) latest-origin 1–24 h rows with `status` (`ready` / `stale` / `unavailable`) and synthetic/baseline notes in `meta.reason`. `/api/v1/models/{model_id}/metrics` serves held-out `test` metrics for `<model_id>` or `persistence:<model_id>`, and returns `unavailable` when no model is registered. No uncertainty band is claimed.
+- **Dashboard**: the [Forecast tab](api-dashboard.md#forecast-view) shows the
+  input cutoff and all 24 horizons. The model's common-cohort errors
+  (`model_common_mae`, `model_common_rmse`) and persistence errors keep their
+  separate sample counts. A paired MAE bar requires a positive `common_n`
+  equal to `persistence_n`.
 
 ## CLI and Kubernetes commands
 
