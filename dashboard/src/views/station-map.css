@@ -74,6 +74,18 @@
   font-size: 13px;
 }
 
+.station-map-notes {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.station-map-notes:empty {
+  margin-top: 0;
+}
+
 .station-pin {
   display: grid;
   place-items: center;

@@ -9,6 +9,7 @@ import { StationMap } from "./StationMap";
 type Props = Filters & {
   station: Station;
   catalog: Station[];
+  catalogHasMore: boolean;
   onChooseStation: (stationId: string) => void;
 };
 
@@ -21,6 +22,7 @@ export function Monitoring({
   days,
   refresh,
   catalog,
+  catalogHasMore,
   onChooseStation,
 }: Props) {
   const format = useTime();
@@ -84,6 +86,7 @@ export function Monitoring({
       <StationMap
         key={runId ?? scope}
         stations={catalog}
+        catalogHasMore={catalogHasMore}
         selected={station}
         onChoose={onChooseStation}
       />

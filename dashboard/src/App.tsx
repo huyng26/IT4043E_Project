@@ -70,6 +70,7 @@ export function App() {
   const comparisons = useApi<Reply<ComparisonSummary[]>>("/api/v1/comparisons", refresh);
   const stations = useApi<Reply<Station[]>>(url("/api/v1/stations", { scope, run_id: runId, limit: 1000 }), refresh);
   const catalog = stations.data?.data ?? [];
+  const catalogHasMore = Boolean(stations.data?.page?.next_cursor);
   const station = catalog.find((s) => s.station_id === stationId) ?? catalog[0] ?? null;
   const demo = stations.data?.meta.demo || comparisons.data?.meta.demo || false;
 
@@ -125,6 +126,7 @@ export function App() {
             {...filters}
             station={station!}
             catalog={catalog}
+            catalogHasMore={catalogHasMore}
             onChooseStation={setStationId}
           />
         )

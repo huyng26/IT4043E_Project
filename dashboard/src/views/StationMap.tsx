@@ -5,17 +5,18 @@ import { Card, Select } from "../ui";
 import { filterLocations, mapCountries } from "../map/filters";
 import { useLandLayer } from "../map/land";
 import { useStationMarkers } from "../map/markers";
-import { groupLocations, locateStations, stationName } from "../map/stations";
+import { groupLocations, locateStation, locateStations, stationName } from "../map/stations";
 import { fitPlaces, useMapViewport } from "../map/viewport";
 import "./station-map.css";
 
 interface StationMapProps {
   stations: Station[];
+  catalogHasMore: boolean;
   selected: Station;
   onChoose: (stationId: string) => void;
 }
 
-export function StationMap({ stations, selected, onChoose }: StationMapProps) {
+export function StationMap({ stations, catalogHasMore, selected, onChoose }: StationMapProps) {
   const [query, setQuery] = useState("");
   const [country, setCountry] = useState("");
   const locations = useMemo(() => locateStations(stations), [stations]);
@@ -24,6 +25,9 @@ export function StationMap({ stations, selected, onChoose }: StationMapProps) {
   const places = useMemo(() => groupLocations(visible), [visible]);
   const { container, map } = useMapViewport();
   const outline = useLandLayer(map);
+  const selectedLocation = locateStation(selected);
+  const selectedVisible = visible.some(({ station }) => station.station_id === selected.station_id);
+  const unmapped = stations.length - locations.length;
 
   useStationMarkers(map, places, selected.station_id, onChoose);
   useEffect(() => {
@@ -52,6 +56,17 @@ export function StationMap({ stations, selected, onChoose }: StationMapProps) {
           onChange={setCountry}
           options={[["", "All countries"], ...countries]}
         />
+        {(query || country) && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setCountry("");
+            }}
+          >
+            Clear map filters
+          </button>
+        )}
       </div>
       <div className="station-map-frame">
         <div
@@ -71,6 +86,14 @@ export function StationMap({ stations, selected, onChoose }: StationMapProps) {
         <span>{visible.length} visible · {locations.length} of {stations.length} stations mapped</span>
         <span>Selected: <strong>{stationName(selected)}</strong></span>
         <span>Made with Natural Earth</span>
+      </div>
+      <div className="station-map-notes" role="status">
+        {locations.length === 0 && <p>The catalog has no stations with geographic coordinates.</p>}
+        {locations.length > 0 && visible.length === 0 && <p>No mapped stations match these filters.</p>}
+        {!selectedLocation && <p>The selected station has no map position. Its readings remain available below.</p>}
+        {selectedLocation && !selectedVisible && <p>The selected station is outside the current map filters.</p>}
+        {unmapped > 0 && <p>{unmapped} {unmapped === 1 ? "station has" : "stations have"} no usable coordinates.</p>}
+        {catalogHasMore && <p>The map shows stations on the loaded catalog page.</p>}
       </div>
       {outline === "unavailable" && (
         <p className="muted">The land outline is unavailable. Station positions can still be selected.</p>
