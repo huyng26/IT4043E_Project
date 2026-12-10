@@ -1,7 +1,8 @@
 import "leaflet/dist/leaflet.css";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Station } from "../types";
-import { Card } from "../ui";
+import { Card, Select } from "../ui";
+import { filterLocations, mapCountries } from "../map/filters";
 import { useLandLayer } from "../map/land";
 import { useStationMarkers } from "../map/markers";
 import { groupLocations, locateStations, stationName } from "../map/stations";
@@ -15,8 +16,12 @@ interface StationMapProps {
 }
 
 export function StationMap({ stations, selected, onChoose }: StationMapProps) {
+  const [query, setQuery] = useState("");
+  const [country, setCountry] = useState("");
   const locations = useMemo(() => locateStations(stations), [stations]);
-  const places = useMemo(() => groupLocations(locations), [locations]);
+  const countries = useMemo(() => mapCountries(locations), [locations]);
+  const visible = useMemo(() => filterLocations(locations, { query, country }), [locations, query, country]);
+  const places = useMemo(() => groupLocations(visible), [visible]);
   const { container, map } = useMapViewport();
   const outline = useLandLayer(map);
 
@@ -31,6 +36,23 @@ export function StationMap({ stations, selected, onChoose }: StationMapProps) {
       note="Choose a marker to open that station’s PM2.5 and weather readings."
       className="station-map"
     >
+      <div className="station-map-filters">
+        <label className="field">
+          <span>Search the map</span>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Station, city, or ID"
+          />
+        </label>
+        <Select
+          name="Map country"
+          value={country}
+          onChange={setCountry}
+          options={[["", "All countries"], ...countries]}
+        />
+      </div>
       <div className="station-map-frame">
         <div
           ref={container}
@@ -46,7 +68,7 @@ export function StationMap({ stations, selected, onChoose }: StationMapProps) {
         </div>
       </div>
       <div className="station-map-footer">
-        <span>{locations.length} of {stations.length} stations mapped</span>
+        <span>{visible.length} visible · {locations.length} of {stations.length} stations mapped</span>
         <span>Selected: <strong>{stationName(selected)}</strong></span>
         <span>Made with Natural Earth</span>
       </div>

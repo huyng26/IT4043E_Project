@@ -25,6 +25,26 @@
   overflow: hidden;
 }
 
+.station-map-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.station-map-filters input {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
 .station-map-canvas {
   height: clamp(280px, 50vw, 455px);
   background-color: var(--map-water);
