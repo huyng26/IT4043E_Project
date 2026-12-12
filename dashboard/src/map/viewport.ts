@@ -52,3 +52,27 @@ export function fitPlaces(map: LeafletMap, places: StationPlace[]) {
     maxZoom: 8,
   });
 }
+
+export function useStationCamera(map: LeafletMap | null, places: StationPlace[], selectedId: string) {
+  const previous = useRef<{ map: LeafletMap; geometry: string; selectedId: string } | null>(null);
+
+  useEffect(() => {
+    if (!map) return;
+
+    const geometry = places.map(({ key }) => key).sort().join(";");
+    const state = previous.current;
+    if (state?.map !== map || state.geometry !== geometry) {
+      // Catalog refreshes usually return a new array with the same locations.
+      // Fit only new geometry, so regular refreshes preserve manual navigation.
+      fitPlaces(map, places);
+    } else if (state.selectedId !== selectedId) {
+      const place = places.find(({ stations }) => stations.some((station) => station.station_id === selectedId));
+      if (place) {
+        const anchor: [number, number] = [place.latitude, place.longitude];
+        if (!map.getBounds().contains(anchor)) map.panTo(anchor, ZOOM_OPTIONS);
+      }
+    }
+
+    previous.current = { map, geometry, selectedId };
+  }, [map, places, selectedId]);
+}

@@ -1,5 +1,5 @@
 import "leaflet/dist/leaflet.css";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Load } from "../api";
 import { number, useTime } from "../format";
 import type { Latest, Reply, Station } from "../types";
@@ -8,7 +8,7 @@ import { filterLocations, mapCountries } from "../map/filters";
 import { useLandLayer } from "../map/land";
 import { useStationMarkers } from "../map/markers";
 import { groupLocations, locateStation, locateStations, stationName } from "../map/stations";
-import { fitPlaces, useMapViewport } from "../map/viewport";
+import { fitPlaces, useMapViewport, useStationCamera } from "../map/viewport";
 import "./station-map.css";
 
 interface StationMapProps {
@@ -33,9 +33,7 @@ export function StationMap({ stations, catalogHasMore, selected, latest, onChoos
   const unmapped = stations.length - locations.length;
 
   useStationMarkers(map, places, selected.station_id, onChoose);
-  useEffect(() => {
-    if (map) fitPlaces(map, places);
-  }, [map, places]);
+  useStationCamera(map, places, selected.station_id);
 
   return (
     <Card
