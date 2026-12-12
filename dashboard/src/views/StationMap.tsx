@@ -1,6 +1,8 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect, useMemo, useState } from "react";
-import type { Station } from "../types";
+import type { Load } from "../api";
+import { number, useTime } from "../format";
+import type { Latest, Reply, Station } from "../types";
 import { Card, Select } from "../ui";
 import { filterLocations, mapCountries } from "../map/filters";
 import { useLandLayer } from "../map/land";
@@ -13,10 +15,11 @@ interface StationMapProps {
   stations: Station[];
   catalogHasMore: boolean;
   selected: Station;
+  latest: Load<Reply<Latest>>;
   onChoose: (stationId: string) => void;
 }
 
-export function StationMap({ stations, catalogHasMore, selected, onChoose }: StationMapProps) {
+export function StationMap({ stations, catalogHasMore, selected, latest, onChoose }: StationMapProps) {
   const [query, setQuery] = useState("");
   const [country, setCountry] = useState("");
   const locations = useMemo(() => locateStations(stations), [stations]);
@@ -84,9 +87,9 @@ export function StationMap({ stations, catalogHasMore, selected, onChoose }: Sta
       </div>
       <div className="station-map-footer">
         <span>{visible.length} visible · {locations.length} of {stations.length} stations mapped</span>
-        <span>Selected: <strong>{stationName(selected)}</strong></span>
         <span>Made with Natural Earth</span>
       </div>
+      <SelectedStation station={selected} latest={latest} />
       <div className="station-map-notes" role="status">
         {locations.length === 0 && <p>The catalog has no stations with geographic coordinates.</p>}
         {locations.length > 0 && visible.length === 0 && <p>No mapped stations match these filters.</p>}
@@ -99,5 +102,43 @@ export function StationMap({ stations, catalogHasMore, selected, onChoose }: Sta
         <p className="muted">The land outline is unavailable. Station positions can still be selected.</p>
       )}
     </Card>
+  );
+}
+
+function SelectedStation({ station, latest }: { station: Station; latest: Load<Reply<Latest>> }) {
+  const format = useTime();
+  const location = locateStation(station);
+  const reading = latest.data?.data.latest_usable;
+  const value = reading?.value_ug_m3;
+  const locality = [station.locality, station.country_code].filter(Boolean).join(", ");
+
+  return (
+    <div className="station-map-selection" aria-label="Selected station" role="group">
+      <div>
+        <p className="station-map-label">Selected station</p>
+        <p className="station-map-value">{stationName(station)}</p>
+        {locality && <p className="muted">{locality}</p>}
+        <p className="muted">
+          {location
+            ? `${location.latitude.toFixed(4)}°, ${location.longitude.toFixed(4)}°`
+            : "Coordinates unavailable"}
+        </p>
+      </div>
+      <div aria-live="polite">
+        <p className="station-map-label">Latest usable PM2.5</p>
+        {latest.loading && !latest.data ? (
+          <p className="muted">Loading the reading…</p>
+        ) : latest.error ? (
+          <p className="muted">Latest reading unavailable</p>
+        ) : reading && value != null ? (
+          <>
+            <p className="station-map-value">{number(value, 2)} <small>µg/m³</small></p>
+            <p className="muted">Hour from {format(reading.hour_start)}</p>
+          </>
+        ) : (
+          <p className="muted">No usable reading</p>
+        )}
+      </div>
+    </div>
   );
 }

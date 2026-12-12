@@ -88,6 +88,7 @@ export function Monitoring({
         stations={catalog}
         catalogHasMore={catalogHasMore}
         selected={station}
+        latest={latest}
         onChoose={onChooseStation}
       />
       {readings}
