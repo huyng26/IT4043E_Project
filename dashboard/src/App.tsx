@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getJson, url, useApi } from "./api";
+import { getAllPages, getJson, url, useApi } from "./api";
 import { nationName, ZoneContext, type Zone } from "./format";
 import type { ComparisonSummary, Reply, Station } from "./types";
 import { Notice, Select, StationPicker } from "./ui";
@@ -69,7 +69,9 @@ export function App() {
   const scope = live ? "live" : "experiment";
   const runId = live ? null : source;
   const comparisons = useApi<Reply<ComparisonSummary[]>>("/api/v1/comparisons", refresh);
-  const stations = useApi<Reply<Station[]>>(url("/api/v1/stations", { scope, run_id: runId, limit: 1000 }), refresh);
+  const stations = useApi<Reply<Station[]>>(
+    url("/api/v1/stations", { scope, run_id: runId, limit: 1000 }), refresh, getAllPages<Station>,
+  );
   const catalog = stations.data?.data ?? [];
   const nationOptions = useMemo<[string, string][]>(() => {
     const counts = new Map<string, number>();

@@ -42,7 +42,7 @@ const comparison = {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   routes = {
-    "/api/v1/stations": examples.stations.response,
+    "/api/v1/stations": { ...examples.stations.response, page: { limit: 1000, next_cursor: null } },
     "/latest": examples.latest.response,
     "/history": { ...examples.history.response, page: { limit: 1000, next_cursor: null }, data: [
       row("2026-03-01T05:00:00Z", 20),
@@ -122,6 +122,33 @@ describe("monitoring", () => {
     expect(options[0].textContent).toContain("Demo, Vietnam (VN)");
     await userEvent.click(options[0]);
     expect((box as HTMLInputElement).value).toContain("Demo Riverside · Demo, Vietnam (VN)");
+  });
+
+  it("includes stations and nation counts from later catalog pages", async () => {
+    const first = examples.stations.response;
+    const station = first.data[0];
+    routes["/api/v1/stations"] = {
+      ...first,
+      data: Array.from({ length: 1000 }, (_, index) => ({ ...station, station_id: `openaq:${index}` })),
+      page: { limit: 1000, next_cursor: "page+2" },
+    };
+    const originalFetch = fetch;
+    vi.stubGlobal("fetch", (target: string, init: RequestInit) => {
+      const requested = new URL(target, "http://localhost");
+      if (requested.pathname === "/api/v1/stations" && requested.searchParams.get("cursor") === "page+2") {
+        return Promise.resolve(new Response(JSON.stringify({
+          ...first,
+          data: [{ ...station, station_id: "openaq:1000", name: "Kyoto Central", locality: "Kyoto", country_code: "JP" }],
+          page: { limit: 1000, next_cursor: null },
+        })));
+      }
+      return originalFetch(target, init);
+    });
+    open("monitoring");
+    await screen.findByRole("option", { name: "All nations (1001)" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Nation" }), "JP");
+    const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Station" });
+    expect(box.value).toContain("Kyoto Central");
   });
 });
 

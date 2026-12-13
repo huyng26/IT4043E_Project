@@ -135,6 +135,9 @@ but must not feed those answers back to cleaning or feature jobs.
 
 ## Monitoring view
 
+The Monitoring and Forecast station pickers include every page of the selected
+data source's catalog when searching by station, city or nation.
+
 Show station selection/map, hourly PM2.5, coverage, source age, processing lag and
 quality warnings. Keep missing segments visible instead of connecting them into
 an apparently continuous series. High readings with statistical warnings remain
