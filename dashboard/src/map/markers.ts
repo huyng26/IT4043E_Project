@@ -30,10 +30,30 @@ function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
       iconAnchor: [size / 2, size / 2],
     }),
   });
+  let iconElement: HTMLElement | undefined;
+
+  function activateWithKeyboard(event: KeyboardEvent) {
+    if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (multiple) {
+      pin.togglePopup();
+    } else {
+      onChoose(station.station_id);
+    }
+  }
+
   pin.on("add", () => {
-    const icon = pin.getElement();
-    icon?.setAttribute("aria-label", title);
-    if (multiple) icon?.setAttribute("aria-haspopup", "true");
+    iconElement = pin.getElement();
+    iconElement?.setAttribute("aria-label", title);
+    if (multiple) iconElement?.setAttribute("aria-haspopup", "true");
+    // Leaflet's div marker is focusable but does not inherit native button activation.
+    iconElement?.addEventListener("keydown", activateWithKeyboard);
+  });
+  pin.on("remove", () => {
+    iconElement?.removeEventListener("keydown", activateWithKeyboard);
+    iconElement = undefined;
   });
   if (multiple) {
     pin.bindPopup(stationChoices(place, (id) => {
@@ -41,7 +61,9 @@ function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
       pin.closePopup();
       pin.getElement()?.focus({ preventScroll: true });
     }), { maxHeight: 240, maxWidth: 260 });
-    pin.on("popupopen", () => pin.getPopup()?.getElement()?.querySelector("button")?.focus());
+    pin.on("popupopen", () => {
+      pin.getPopup()?.getElement()?.querySelector("button")?.focus({ preventScroll: true });
+    });
   } else {
     pin.on("click", () => onChoose(station.station_id));
   }
