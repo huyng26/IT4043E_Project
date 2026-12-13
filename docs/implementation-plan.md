@@ -76,9 +76,11 @@ weather support or batch processing.
 **Implementation progress:** P1.1 has an opt-in bounded collection command,
 validated with scripted provider responses and in-memory collector storage.
 `collectors/snapshot.py` implements local P1.3/P1.4 export and import for frozen
-outbox objects or captured envelope bytes. The remaining checks include a
-real-data snapshot, measured coverage, forecast feasibility and archive-cutoff
-export. See the [collection guide](collectors.md#bounded-collection-profile-p11).
+outbox objects or captured envelope bytes. Its P1.2 coverage report computes
+cadence-based gaps, available weather and usable station history for split planning.
+The remaining checks include a real-data snapshot, measured coverage,
+chronological split feasibility and archive-cutoff export. See the
+[coverage guide](collectors.md#snapshot-coverage-report-p12).
 
 **Depends on:** P0. **Reuse:** adapters, jobs, outbox, captured-response recovery,
 catalog, source storage and regeneration tooling.

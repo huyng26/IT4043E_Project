@@ -11,7 +11,7 @@ have run on Azure yet.
 | Area | Existing code | Remaining work |
 | --- | --- | --- |
 | Collection | `collectors/`: OpenAQ global collection, independent Open-Meteo polling, and opt-in bounded PM2.5 history with mapped weather (P1.1) | VM validation, real multisource snapshot and coverage (P1.2) |
-| Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter |
+| Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance; offline PM2.5 cadence and weather availability report | Real bounded inputs, measured coverage, forecast split feasibility, archive-cutoff adapter |
 | Reliability | Durable jobs, leases, API budgets, captured responses, cursors, ACK-driven outbox | Automated Kubernetes recovery evidence |
 | Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility on real data |
 | Live & experiment speed (P4) | `streaming/speed.py`, `streaming/speed_core.py`, `streaming/run_admin.py`, `database/speed.py`: hourly PM2.5 + weather speed products, `speed_batches` metrics, `experiment_runs` & catalog registration, `deploy/k3s/spark-speed.yaml`, `deploy/k3s/jobs/speed-experiment/` | Run Spark tests and live/experiment jobs on K3s |

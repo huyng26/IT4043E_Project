@@ -5,6 +5,8 @@
 PM2.5 collection and its mapped weather locations.
 **Implemented P1.3/P1.4 tooling:** bounded, deterministic multisource snapshot
 export/import from frozen outbox objects or captured envelope bytes.
+**Implemented P1.2 tooling:** an offline coverage and weather availability
+report for a verified snapshot.
 **Remaining P1 evidence:** a verified real-source snapshot and measured coverage.
 
 ## Ownership and flow
@@ -236,6 +238,34 @@ the selected stations' coordinate grids. Shared grids are fetched once per run.
 The report records fetch time and how many weather hours overlap the requested
 PM2.5 window. Weather coverage for the full PM2.5 window is assessed separately.
 
+## Snapshot coverage report (P1.2)
+
+After exporting a snapshot, run the report with the trusted ID printed by the
+export. The command verifies the original files and writes JSON to standard output.
+
+```sh
+python3 -m collectors.snapshot coverage data/outputs/snapshots/synthetic-v1 \
+  --expected-snapshot-id b09229e5813bf628cd55ec2036a9cf2d986ac5cda453756bf73217bfab835055
+```
+
+- **PM2.5** reports actual reporting periods, observed hours, usable hours and
+  missing intervals per sensor. The latest revision determines whether a received
+  hour is usable. The denominator uses sensors with a known one-hour cadence and
+  full hours within their catalog activity bounds. Unknown or unsupported cadence
+  leaves the denominator `null`. Missing interval ends are exclusive.
+- **Weather** counts distinct hours per station, location and model. At the end of
+  each valid hour, the latest vintage with `available_at` by that cutoff supplies
+  the available values. The report counts hours fetched after the cutoff separately
+  and shows how many usable PM2.5 hours overlap available weather. Variable counts
+  measure non-null source values. Model feature validation happens in P7.
+- **Station history** shows first and last usable PM2.5 hours, elapsed span, and
+  the number of usable hours. The span may contain gaps. Use these fields for
+  planning chronological splits, then verify the splits on genuine history.
+
+The synthetic fixture produces one usable PM2.5 hour with an unknown denominator.
+It has one weather hour fetched after the corresponding cutoff. Two runs on the
+same snapshot produced byte-identical JSON.
+
 ## Real-data acceptance
 
 Freeze both domains, catalog/cadence and mapping versions using
@@ -253,6 +283,11 @@ last completed history window. The focused collector and contract suite passed
 with 35 skips. Strict replay passed with the standard library. The P1.1 tests
 used scripted provider responses and in-memory collector storage. VM deployment,
 actual source coverage, and publication to Kafka remain to be verified.
+
+P1.2 local coverage, snapshot and shared cadence tests passed 47 cases on
+2026-12-18. The full suite with collector, API and deploy extras passed 630 tests
+with 35 skips. Validation used synthetic snapshots. Real counts and chronological
+split feasibility still depend on the VM run and frozen real-source history.
 
 Run unit/contract tests with `.venv/bin/python -m unittest discover -s tests -v`.
 Many tests use fakes; existing environment toggles do not establish real-service
