@@ -656,6 +656,18 @@ saved as evidence but shows nothing for them. The real lag is the Kafka log end 
 speed query's newest committed checkpoint offset, respectively the archiver's newest manifest
 (`scripts/offset_lag.py`; the optional exporter computes the same for Grafana).
 
+The Grafana **Serving readiness** panel compares ready and desired replicas for
+`api` and `dashboard` in the `urban-air` namespace. A ready count of zero is a
+reported Deployment state. A missing series means the metric is absent. If both
+Deployments are present but the panel has no samples, check the
+`kube-state-metrics` job in Prometheus Targets.
+
+The **Speed job lag** panel reads the live `v2` checkpoint through the pipeline
+exporter. When changing the live checkpoint version, keep the exporter's
+`SPEED_CHECKPOINT` setting and default path aligned with
+`STREAMING_CHECKPOINT_LOCATION`. An empty or uncommitted checkpoint cannot show
+lag until the speed job completes a micro-batch.
+
 ### Session checklist and evidence
 
 At the start, every 30-60 minutes and before stopping:

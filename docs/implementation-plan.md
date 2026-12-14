@@ -297,6 +297,12 @@ API contract and dashboard component tests plus a manual demo-mode browser check
 The gate stays open until the workflows run on P5 output. See the
 [handoff](evidence/p6-api-dashboard-handoff.md).
 
+The [Forecast tab](api-dashboard.md#forecast-view) now renders the P7 predictions
+and model metrics, including missing or unavailable horizons. The optional
+[Grafana monitoring dashboard](deployment.md#monitoring-setup-what-exists) tracks
+serving replica readiness and points the speed lag exporter at the live
+checkpoint. These changes do not close the real-cluster acceptance gates.
+
 Tasks:
 
 - **P6.1:** Package a FastAPI service with validated scope/run/window parameters,
