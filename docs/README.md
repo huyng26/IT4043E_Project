@@ -5,39 +5,45 @@ implementation contract.
 
 ## Reading paths
 
-- New teammate: current state → system design → architecture → use cases.
+- New teammate: current state → architecture → use cases → course requirements.
 - Coding agent: [contributing guide](../CONTRIBUTE.md) → current state → assigned
   phase → relevant contracts → agent workflow → affected source and tests.
-- Demo operator: deployment → operations → evaluation.
+- Demo operator: deployment and operations → evaluation.
 - Quality/ML contributor: data contracts → data quality → batch serving → forecasting.
+- Report writer: course requirements → architecture → evaluation → evidence.
 
 ## Document ownership
 
+Start and plan:
+
 | Document | Authoritative subject |
 | --- | --- |
-| [Current state](current-state.md) | Existing implementation and limitations |
-| [System design](system-design.md) | Scope, decisions and invariants |
-| [Architecture](architecture.md) | Components, flows and isolation |
-| [Use cases](use-cases.md) | User workflows and failure behavior |
+| [Current state](current-state.md) | What exists today and its limitations |
+| [Course requirements](course-requirements.md) | Course guidelines, coverage status, report and Lessons Learned plan |
+| [Architecture and system design](architecture.md) | Scope, decisions, invariants, components, data flow and isolation |
+| [Use cases](use-cases.md) | User workflows, failure behavior and demo order |
 | [Phase plan](implementation-plan.md) | P0–P9 tasks, dependencies and acceptance |
 | [Agent workflow](agent-workflow.md) | Task boundaries, review and handoff |
-| [Data contracts](data-contracts.md) | Versions, identities, envelopes and snapshots |
-| [Collectors](collectors.md) | Collection behavior and bounded-profile extension |
-| [Data quality](data-quality.md) | Faults, preprocessing and coverage policy |
-| [Quality implementation](data-quality-implementation.md) | File-level reuse and changes |
-| [Quality handoff](quality-handoff.md) | Current runnable experiment and historical evidence |
+
+Contracts and components, in pipeline order:
+
+| Document | Authoritative subject |
+| --- | --- |
+| [Collectors](collectors.md) | Collection, snapshots, source feasibility and historical source evidence |
+| [Data contracts](data-contracts.md) | Versions, identities, envelopes, snapshots and MongoDB storage |
+| [Data quality](data-quality.md) | Fault and preprocessing policy, code map, experiment runbook and history |
 | [Streaming](streaming.md) | Speed and archive processing |
 | [Batch/serving](batch-serving.md) | Archive cutoffs, generations and reconciliation |
-| [MongoDB schema](mongodb-schema.md) | Current and proposed storage |
 | [API/dashboard](api-dashboard.md) | Product contracts and display behavior |
 | [Forecasting](forecasting.md) | Features, evaluation and inference |
-| [Deployment](deployment.md) | Kubernetes topology, resources and budget |
-| [Operations](operations.md) | Startup, shutdown and recovery |
-| [Evaluation](evaluation.md) | Tests, metrics and coursework evidence |
-| [Source feasibility](source-feasibility.md) | Historical observations and new data gates |
-| [Snapshot handoff](evidence/p1-snapshot-handoff.md) | P1.3/P1.4 local tooling, tests, hashes and remaining gates |
-| [Paired quality handoff](evidence/p2-paired-quality-handoff.md) | P2 local paired run, fault matrix, tests and remaining gates |
-| [K3s and archive handoff](evidence/p3-k3s-archive-handoff.md) | P3 manifests and raw archive, tests and remaining gates |
+
+Run and prove:
+
+| Document | Authoritative subject |
+| --- | --- |
+| [Deployment and operations](deployment.md) | Kubernetes topology, budget, install/start/stop, recovery and monitoring |
+| [Evaluation](evaluation.md) | Test levels, metrics and evidence rules |
+| [Evidence](evidence/) | Phase handoffs: P0 baseline, P1 snapshot, P2 paired quality, P3 K3s/archive, P5 batch/serving, P6 API/dashboard |
 | [Diagrams](diagrams/README.md) | Canonical diagrams and worked examples |
 | [Presentations](presentations/README.md) | Slide migration and demo storyboard |
 

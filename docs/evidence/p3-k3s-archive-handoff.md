@@ -16,7 +16,7 @@
 | P3.7 | Not started: needs a running cluster |
 
 [Deployment](../deployment.md) explains the manifests and submission method,
-[operations](../operations.md) has all commands.
+[operations](../deployment.md#operations) has all commands.
 
 ## Contract versions and choices
 

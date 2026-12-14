@@ -1,6 +1,7 @@
 # Current implementation
 
-Reviewed against the repository on 2026-12-03. This is an implementation inventory,
+Reviewed against the repository on 2026-12-03; capability map updated on
+2026-12-14 after P3, P5 and P6 merged (`7cf352c`). This is an implementation inventory,
 not a claim that external services are currently running.
 
 ## Capability map
@@ -16,10 +17,12 @@ not a claim that external services are currently running.
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
 | Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
 | Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
-| Batch | `streaming/quality_batch.py` | Placeholder, raises `NotImplementedError` |
-| API/UI (P6, synthetic only) | `api/` FastAPI routes, report builder and opt-in demo; `dashboard/` React views; both images | Run on P5 output and real MongoDB |
+| Raw archive (P3) | `streaming/archive.py`: byte-exact Kafka archive, checksums, fenced commits, cutoff export | Run on real HDFS and Kubernetes |
+| Batch (P5, synthetic only) | `streaming/quality_batch.py`, `spark_products.py`, `live_batch.py`, `batch_admin.py`: rebuild from an archive cutoff, immutable generations, atomic pointer | Real archive data; speed/batch agreement needs P4 |
+| Serving resolver (P5) | `database/serving.py`, `database/products.py`: per-key batch/speed selection, dirty keys, invalidations | Speed side stays empty until P4 writes it |
+| API/UI (P6) | `api/` FastAPI routes on the P5 resolver, report builder and opt-in demo; `dashboard/` React views; both images | Real data; experiment station list and quality records need run catalogs; browser tests |
 | ML | `ml/quality_features.py` | Placeholder |
-| Deployment | Compose profiles with local Spark | K3s, HDFS, real Spark executor pods and persistent volumes |
+| Deployment (P3) | Compose profiles; `deploy/k3s` manifests, Spark-on-K8s image, preflight script (offline-validated only) | Run on K3s: HDFS, executor pods, volumes, recovery |
 
 ## Preserve these behaviors
 
@@ -56,8 +59,8 @@ validator lives in `streaming/source_contracts.py` and remains available from
 
 Source envelope v1, serving MongoDB schema v2 and quality wrapper/schema v1 are
 different version domains. Quality Spark stores decisions and receipts, not a
-completed hourly speed product. The API runs, but product routes answer 503 until
-the P5 resolver exists; the ML module is a placeholder.
+completed hourly speed product. The API reads products through the P5 resolver;
+live serving is batch-only until P4. The ML module is a placeholder.
 
 Most service behavior is unit-tested using fakes. Do not claim a real integration
 suite merely because documentation mentions an environment toggle.
@@ -88,7 +91,7 @@ interpreter, commit and skips for every new verification. No live-source or clou
 integration was rerun as part of this documentation update.
 
 Historical Compose experiments are described in
-[quality handoff](quality-handoff.md); they do not prove Kubernetes, weather
+[quality experiment runbook](data-quality.md#running-the-experiments); they do not prove Kubernetes, weather
 quality, HDFS, batch reconciliation or forecasting.
 
 The previous 2026-12-02 documentation update recorded pre-existing deletions of
