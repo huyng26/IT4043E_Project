@@ -46,7 +46,7 @@ checksums and environment variable names.
 | Storage/serving | `database/`, batch publication | Every writer/reader of new keys and generations |
 | API/UI | `api/`, `dashboard/` | Resolver contract, response schema, run scope |
 | ML | `ml/` | Feature availability, reference targets, generation identity |
-| Infrastructure | Proposed `deploy/`, images | Version lock, resources, persistence and service endpoints |
+| Infrastructure | `deploy/`, images | Version lock, resources, persistence and service endpoints |
 
 Contract changes must be reviewed with all affected workstreams before dependent
 implementation merges. Agree a fixture and schema first; agents can then develop

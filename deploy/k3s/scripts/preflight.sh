@@ -25,7 +25,7 @@ for image in spark-k8s crawler api dashboard; do
 done
 # On a later start every volume must still belong to its original claim.
 kubectl get persistentvolumes --no-headers 2> /dev/null | grep '^urban-air-' | grep -E 'Released|Failed' \
-  && problem "a data volume lost its claim; do not delete it, see docs/operations.md"
+  && problem "a data volume lost its claim; do not delete it, see docs/deployment.md (Operations)"
 if kubectl -n "${namespace}" get configmap hdfs-bootstrap > /dev/null 2>&1; then
   echo "NOTE: hdfs-bootstrap allows formatting an empty NameNode; delete it after the first install"
 fi

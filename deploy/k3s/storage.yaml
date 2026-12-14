@@ -1,7 +1,7 @@
 # Node-bound volumes on the attached data disks, pre-bound to one claim each.
 # Local volumes do not enforce capacity: the sizes below are the budget for a
 # 128-GiB disk per node with at least 25% left free. Create the directories first
-# (docs/operations.md); a missing directory keeps the pod pending instead of
+# (docs/deployment.md#operations); a missing directory keeps the pod pending instead of
 # silently starting on an empty path.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass

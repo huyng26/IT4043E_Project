@@ -1,9 +1,8 @@
 # Validation and assessment evidence
 
 This document defines what proves a phase, not just what tools are installed.
-Coursework techniques below preserve the previous project design's coverage;
-confirm their mapping to the instructor's actual rubric before the final report.
-No official rubric file is currently part of this documentation set.
+The course's own requirements and their coverage are in
+[course requirements](course-requirements.md).
 
 ## Test levels
 
@@ -82,36 +81,8 @@ window; do not claim an untested exactly-once guarantee.
 
 ## Spark coursework coverage
 
-| Technique | Concrete demonstration | Evidence |
-| --- | --- | --- |
-| Window functions | Lags, rolling means/std and rankings | Query + expected fixture output |
-| Advanced aggregation | Hourly/daily statistics and percentiles | Result counts and quality-aware semantics |
-| Pivot/unpivot | Weather long form and feature columns | Round-trip/missing-variable example |
-| Custom aggregate | Coverage-weighted bounded station/day statistic using a Pandas aggregate UDF | Formula, unit tests, group memory bound, Arrow/dependency lock |
-| Multistage processing | Parse → repair → revisions → quality → joins → products | Before/after examples from both domains |
-| Business UDF | Quality classification or explicit domain calculation | Correctness parity and native-expression comparison |
-| Broadcast join | Small catalog/unit/mapping dimensions | Actual physical plan and dimension size |
-| Sort-merge join | Pollution/weather historical facts | Executed plan, shuffle and skew |
-| Multiple-join optimization | Filter/project early, align keys, broadcast dimensions | Equivalent outputs and before/after plans |
-| Partition pruning | Date-partitioned derived Parquet | Scanned files/bytes for bounded ranges |
-| Bucketing | Catalog-registered bucketed/sorted benchmark tables | Matching keys/buckets, actual executed join and cost |
-| Cache/persist | Reused cleaned/features frame, MEMORY_AND_DISK | Cold/warm timings, memory/spill, explicit unpersist |
-| Query plans | explain formatted + event logs | Plan tied to commit/config/workload |
-| Streaming modes | Append/update/complete diagnostic queries | Compatible query/sink, observed updates |
-| Watermarks/state | Example 24-hour diagnostic watermark and late events | State eviction and late-event outcomes |
-| Retry correctness | Failure/replay with guarded writes | Unchanged logical identities/counts/products |
-| MLlib | Forecast pipeline vs persistence | Chronological per-horizon metrics |
-| Statistics/time series | Trends, variability, correlations | Sample counts, missing-data assumptions |
-| GraphFrames | Optional station relationships/components | P9 algorithm results and limits |
-
-Keep diagnostic streaming state separate from correction-aware authoritative
-facts. A late event beyond the diagnostic watermark still reaches the archive/
-correction path. Complete mode applies only to a bounded demonstration key space.
-
-Do not claim an optimization occurred because a hint/config was set: adaptive
-execution may choose another strategy. Compare actual plans and results. Bucketing
-can require a catalog/metastore within a bounded benchmark job; it does not justify
-adding a permanent expensive service without need.
+The course's Spark skill list, where each skill is demonstrated, its status and the
+evidence rules are in [course requirements](course-requirements.md#spark-skills).
 
 ## Performance protocol
 
