@@ -1,5 +1,5 @@
 import "leaflet/dist/leaflet.css";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Load } from "../api";
 import { number, useTime } from "../format";
 import type { Latest, Reply, Station } from "../types";
@@ -19,6 +19,7 @@ interface StationMapProps {
 }
 
 export function StationMap({ stations, selected, latest, onChoose }: StationMapProps) {
+  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [country, setCountry] = useState("");
   const locations = useMemo(() => locateStations(stations), [stations]);
@@ -44,6 +45,7 @@ export function StationMap({ stations, selected, latest, onChoose }: StationMapP
         <label className="field">
           <span>Search the map</span>
           <input
+            ref={searchInput}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -62,6 +64,7 @@ export function StationMap({ stations, selected, latest, onChoose }: StationMapP
             onClick={() => {
               setQuery("");
               setCountry("");
+              searchInput.current?.focus();
             }}
           >
             Clear map filters

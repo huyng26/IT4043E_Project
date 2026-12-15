@@ -53,7 +53,6 @@ describe("station map", () => {
   it("updates the visible markers as map search and country filters change", async () => {
     render(<StationMap
       stations={[central, tokyo, unlocated]}
-      catalogHasMore
       selected={central}
       latest={latest}
       onChoose={() => {}}
@@ -62,14 +61,16 @@ describe("station map", () => {
     expect(await screen.findByRole("button", { name: "Đà Nẵng Central" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Unlocated station" })).toBeNull();
     expect(screen.getByText("1 station has no usable coordinates.")).toBeTruthy();
-    expect(screen.getByText(/The map shows stations on the loaded catalog page/)).toBeTruthy();
     await user.selectOptions(screen.getByRole("combobox", { name: "Map country" }), "JP");
     expect(screen.queryByRole("button", { name: "Đà Nẵng Central" })).toBeNull();
     expect(screen.getByRole("button", { name: "Tokyo" })).toBeTruthy();
 
     await user.type(screen.getByRole("searchbox", { name: "Search the map" }), "wellington");
     expect(screen.getByText("No mapped stations match these filters.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Clear map filters" }));
+    const clear = screen.getByRole("button", { name: "Clear map filters" });
+    clear.focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search the map" }));
     expect(screen.getByRole("button", { name: "Đà Nẵng Central" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Tokyo" })).toBeTruthy();
   });
