@@ -78,6 +78,49 @@ const open = (view: string) => {
 const failure = (message: string) => new Response(JSON.stringify({ error: { code: "unavailable", message } }), { status: 503 });
 
 describe("monitoring", () => {
+  it("uses the selected marker for readings and replaces pins when the data scope changes", async () => {
+    const [base] = examples.stations.response.data;
+    const north = { ...base, station_id: "live:north", name: "Live North", latitude: 21, longitude: 105 };
+    const south = { ...base, station_id: "live:south", name: "Live South", latitude: 11, longitude: 107 };
+    const runStation = { ...base, station_id: "run:central", name: "Run Central", latitude: 16, longitude: 108 };
+    const comparison = examples.comparisons.response.data[0];
+    const runId = comparison.runs!.noisy.run_id;
+    const requested: string[] = [];
+    const original = fetch;
+    routes["/latest"] = {
+      ...examples.latest.response,
+      data: {
+        latest_observation: row("2026-03-01T07:00:00Z", 0),
+        latest_usable: row("2026-03-01T07:00:00Z", 0),
+      },
+    };
+
+    vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {
+      requested.push(target);
+      const address = new URL(target, "https://test.example");
+      if (address.pathname === "/api/v1/stations") {
+        const active = address.searchParams.get("scope") === "experiment";
+        return Response.json({ ...examples.stations.response, data: active ? [runStation] : [north, south] });
+      }
+      return original(target, init);
+    });
+
+    open("monitoring");
+    const user = userEvent.setup();
+    const map = within(await screen.findByRole("region", { name: "Station map" }));
+    await user.click(await map.findByRole("button", { name: "Live South" }));
+    expect((screen.getByRole("combobox", { name: "Station" }) as HTMLSelectElement).value).toBe("live:south");
+    const selected = within(map.getByRole("group", { name: "Selected station" }));
+    expect(await selected.findByText("0")).toBeTruthy();
+    expect(requested.some((path) => path.includes("live%3Asouth/latest?scope=live"))).toBe(true);
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Data" }), runId);
+    expect(await screen.findByRole("button", { name: "Run Central" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Live North" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Live South" })).toBeNull();
+    expect(requested.some((path) => path.includes("run%3Acentral/latest?scope=experiment&run_id="))).toBe(true);
+  });
+
   it("shows gaps, recomputing, provisional and warnings", async () => {
     open("monitoring");
     const card = await screen.findByRole("region", { name: "Hourly PM2.5" });
