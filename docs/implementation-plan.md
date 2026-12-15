@@ -312,6 +312,8 @@ Tasks:
   from [API/dashboard](api-dashboard.md). Pending forecast availability is explicit.
 - **P6.3:** Build React monitoring, paired comparison, quality drill-down and
   forecast views. Show missingness, freshness, provisional status and rule versions.
+  The [station map](api-dashboard.md#monitoring-view) uses scoped catalog
+  coordinates and shares station selection with the rest of Monitoring.
 - **P6.4:** Protect evaluator-only labels and live/experiment boundaries; provide
   aggregate evaluation reports through a distinct authorized report interface.
 - **P6.5:** Add API tests and browser workflows against seeded integration data.

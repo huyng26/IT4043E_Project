@@ -135,10 +135,28 @@ but must not feed those answers back to cleaning or feature jobs.
 
 ## Monitoring view
 
-Show station selection/map, hourly PM2.5, coverage, source age, processing lag and
-quality warnings. Keep missing segments visible instead of connecting them into
-an apparently continuous series. High readings with statistical warnings remain
-visible unless a deterministic usability rule excludes them.
+The station map uses latitude and longitude from the same scoped
+`GET /api/v1/stations` response as the station selector. Each valid location is
+plotted as a marker. Stations at the same coordinates share a marker with a
+station picker. Missing or invalid coordinates leave the station selectable in
+the dropdown and out of the map. The panel indicates when the catalog has
+additional pages.
+
+Map search matches the station name, ID, locality or country, including names
+with accents. The country filter changes which markers are visible. Selecting
+a marker updates the existing station selector and the PM2.5 history and weather
+below. The summary beside the map reuses the selected station's latest usable
+reading and keeps a measured zero visible. Switching between live and experiment
+scopes replaces the map catalog. Refreshing an unchanged catalog preserves the
+reader's pan and zoom.
+
+The [local land outline](../dashboard/maps/README.md) provides geographic context
+without a tile service. It shows land geometry at a regional scale. Markers
+identify stations and the selected location, without AQI color categories.
+
+The monitoring charts show hourly PM2.5, coverage, source age, processing lag and
+quality warnings. Missing segments stay visible. High readings with statistical
+warnings remain visible unless a deterministic rule excludes them.
 
 A latest source snapshot must be labeled separately from period-based detailed
 measurements. City/locality labels are not verified administrative boundaries.
