@@ -11,6 +11,7 @@
     urban_air_{cities,stations,models,predictions}_total / _stations_with_latest / _stream_rejections_total
     urban_air_latest_measurements_by_parameter       live latest measurement count per pollutant
     urban_air_latest_{event,collected}_timestamp_seconds freshness of latest_measurements
+    urban_air_station_pm25_latest_timestamp_seconds   latest live PM2.5 period end on the map
     urban_air_collector_{outbox_pending,jobs}        collector queue and job health
     urban_air_api_budget_{requests,blocked_seconds}  provider rate-budget state
     urban_air_exporter_source_up{source}             1 when that source answered
@@ -46,6 +47,9 @@ DATABASES = [
     os.getenv("QUALITY_MONGO_DATABASE", "urban_air_quality_quality"),
 ]
 CACHE_SECONDS = float(os.getenv("CACHE_SECONDS", "15"))
+STATION_MAP_LIMIT = 250
+STATION_MAP_CANDIDATES = 500
+STATION_MAP_QUERY_MS = 1500
 
 
 def parse_checkpoint_offsets(text):
@@ -149,8 +153,73 @@ def hdfs_lines():
     return lines
 
 
+def station_coordinates(station):
+    point = station.get("geo")
+    if not isinstance(point, dict) or point.get("type") != "Point":
+        return None
+    coordinates = point.get("coordinates")
+    if not isinstance(coordinates, (list, tuple)) or len(coordinates) < 2:
+        return None
+    longitude, latitude = coordinates[:2]
+    if any(isinstance(value, bool) or not isinstance(value, (int, float))
+           for value in (latitude, longitude)):
+        return None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None
+    return latitude, longitude
+
+
+def station_map_lines(database):
+    """Join the newest observed PM2.5 period per station to the live catalog."""
+    latest = list(database["latest_measurements"].aggregate(
+        [
+            {"$match": {
+                "parameter": "pm25",
+                "station_id": {"$type": "string", "$ne": ""},
+                "period_end": {"$type": "date", "$lte": datetime.now(timezone.utc)},
+            }},
+            {"$group": {"_id": "$station_id", "period_end": {"$max": "$period_end"}}},
+            {"$sort": {"period_end": -1, "_id": 1}},
+            {"$limit": STATION_MAP_CANDIDATES},
+        ],
+        maxTimeMS=STATION_MAP_QUERY_MS,
+    ))
+    if not latest:
+        return []
+    catalog = {
+        station["_id"]: station
+        for station in database["stations"].find(
+            {"_id": {"$in": [row["_id"] for row in latest]}},
+            {"geo": 1, "name": 1},
+            max_time_ms=STATION_MAP_QUERY_MS,
+        )
+    }
+
+    lines = []
+    for row in latest:
+        station_id = row["_id"]
+        station = catalog.get(station_id, {})
+        coordinates = station_coordinates(station)
+        period_end = _utc_seconds(row.get("period_end"))
+        if coordinates is None or period_end is None:
+            continue
+        latitude, longitude = coordinates
+        lines.append(sample(
+            "urban_air_station_pm25_latest_timestamp_seconds",
+            period_end,
+            station_id=station_id,
+            station=station.get("name") or station_id,
+            latitude=latitude,
+            longitude=longitude,
+        ))
+        if len(lines) == STATION_MAP_LIMIT:
+            break
+    return lines
+
+
 def mongo_lines():
     from pymongo import MongoClient
+    from pymongo.errors import PyMongoError
 
     client = MongoClient(os.environ["MONGO_URI"], serverSelectionTimeoutMS=5000)
     try:
@@ -216,6 +285,13 @@ def mongo_lines():
             ts_coll = _utc_seconds(newest_coll.get("collected_at") if newest_coll else None)
             if ts_coll is not None:
                 lines.append(sample("urban_air_latest_collected_timestamp_seconds", ts_coll))
+            if "stations" in live_cols:
+                try:
+                    lines.extend(station_map_lines(live))
+                except PyMongoError:
+                    lines.append(sample("urban_air_exporter_source_up", 0, source="station_map"))
+                else:
+                    lines.append(sample("urban_air_exporter_source_up", 1, source="station_map"))
 
         coll_name = DATABASES[1]
         collector_db = client[coll_name]
