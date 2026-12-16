@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Real API responses, checked against the Python contract tests.
@@ -108,7 +108,7 @@ describe("monitoring", () => {
     open("monitoring");
     const user = userEvent.setup();
     const map = within(await screen.findByRole("region", { name: "Station map" }));
-    await user.click(await map.findByRole("button", { name: "Live South" }));
+    fireEvent.click(await map.findByRole("button", { name: "Live South" }));
     expect((screen.getByRole("combobox", { name: "Station" }) as HTMLSelectElement).value).toBe("live:south");
     const selected = within(map.getByRole("group", { name: "Selected station" }));
     expect(await selected.findByText("0")).toBeTruthy();

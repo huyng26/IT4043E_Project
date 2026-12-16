@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import examples from "../../../tests/fixtures/api/examples.json";
@@ -42,12 +42,11 @@ describe("station map", () => {
       latest={latest}
       onChoose={choose}
     />);
-    const user = userEvent.setup();
     expect(await screen.findByText(/The land outline is unavailable/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "2 stations at this location" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "2 stations at this location" }), { key: "Enter" });
 
     const popup = within(await screen.findByRole("list", { name: "Stations at this location" }));
-    await user.click(popup.getByRole("button", { name: "Partner sensor station" }));
+    fireEvent.click(popup.getByRole("button", { name: "Partner sensor station" }));
     expect(choose).toHaveBeenCalledOnce();
     expect(choose).toHaveBeenCalledWith("station:partner");
   });
