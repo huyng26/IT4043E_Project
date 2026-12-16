@@ -301,7 +301,8 @@ The [Forecast tab](api-dashboard.md#forecast-view) now renders the P7 prediction
 and model metrics, including missing or unavailable horizons. The optional
 [Grafana monitoring dashboard](deployment.md#monitoring-setup-what-exists) tracks
 serving replica readiness and points the speed lag exporter at the live
-checkpoint. These changes do not close the real-cluster acceptance gates.
+checkpoint. See the [forecast and monitoring handoff](evidence/p6-forecast-monitoring-handoff.md)
+for local tests and the checks still needed on the cluster.
 
 Tasks:
 
