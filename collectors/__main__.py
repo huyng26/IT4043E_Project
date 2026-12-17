@@ -6,8 +6,13 @@ import logging
 import os
 import signal
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta
 
+from collectors.bounded import collect_bounded
+from collectors.bounded_profile import load_bounded_profile
+from collectors.http import HTTPClient
+from collectors.openaq import OpenAQ
 from collectors.scheduler import Crawler, Lease
 from collectors.service import recover_pending
 from collectors.settings import load_settings
@@ -22,7 +27,7 @@ LOGGER = logging.getLogger("collectors")
 
 def parser():
     result = argparse.ArgumentParser(
-        description="Collect every OpenAQ location globally"
+        description="Collect OpenAQ and Open-Meteo data globally or from a bounded profile"
     )
     result.add_argument("--config")
     commands = result.add_subparsers(dest="command", required=True)
@@ -54,6 +59,8 @@ def parser():
     )
     backfill.add_argument("--start")
     backfill.add_argument("--end")
+    bounded = commands.add_parser("collect-bounded", help="Stage a finite PM2.5 and weather selection")
+    bounded.add_argument("--profile", required=True)
     publish = commands.add_parser("publish")
     publish.add_argument("--limit", type=int, default=1000)
     cities = commands.add_parser("cities")
@@ -155,9 +162,15 @@ def main(argv=None):
     store = None
     try:
         config = load_settings(args.config)
+        if args.command == "collect-bounded":
+            profile = load_bounded_profile(
+                args.profile, history_days=config["openaq"]["history_days"], current=now()
+            )
+            api_key = os.getenv("OPENAQ_API_KEY", "").strip()
+            if not api_key or not config["weather"]["enabled"]:
+                raise ValueError("bounded collection requires OPENAQ_API_KEY and enabled weather")
         store = Store()
         store.initialize()
-        crawler = Crawler(store, config)
         output = None
         failed = False
         if args.command == "init-db":
@@ -181,6 +194,7 @@ def main(argv=None):
         elif args.command == "discover":
             if args.max_pages < 0:
                 raise ValueError("max-pages must be nonnegative")
+            crawler = Crawler(store, config)
             crawler.bootstrap(["openaq"])
             if args.refresh:
                 store.request_job("openaq:catalog", priority=40)
@@ -195,6 +209,7 @@ def main(argv=None):
                 completed += 1
             output = {"processed_pages": completed, **store.status()}
         elif args.command in ("run", "poll"):
+            crawler = Crawler(store, config)
             sources = (
                 ["openaq", "open-meteo"]
                 if args.source == "all"
@@ -216,6 +231,14 @@ def main(argv=None):
                     if all(result is None for result in results):
                         break
                 failed = any(result["status"] == "failed" for result in output)
+        elif args.command == "collect-bounded":
+            with (
+                closing(HTTPClient("openaq", store, api_key)) as aq_http,
+                closing(HTTPClient("open-meteo", store)) as weather_http,
+            ):
+                openaq = OpenAQ(aq_http, config["openaq"]["page_size"])
+                output = collect_bounded(profile, store, config, openaq, weather_http)
+            failed = output["status"] == "partial"
         elif args.command == "backfill":
             end = (
                 utc_time(args.end, "end")
