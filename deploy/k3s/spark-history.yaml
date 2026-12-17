@@ -1,0 +1,71 @@
+# Spark History Server: browse finished and running Spark applications (stages, SQL plans,
+# executors, streaming batches) from the event logs the jobs write to HDFS
+# (spark.eventLog.dir in config/spark-cluster.conf). Read-only, small, cluster-internal;
+# open it with `kubectl -n urban-air port-forward service/spark-history 18080:18080`
+# (deploy/azure/tunnel.sh does this over SSH).
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-history
+spec:
+  selector:
+    app.kubernetes.io/name: spark-history
+  ports:
+    - name: ui
+      port: 18080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-history
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spark-history
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spark-history
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: history
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          # spark-class adds the Java 17 module options a bare `java -cp` would miss. The pip
+          # distribution has no sbin scripts, so the server class is started directly. Rolling
+          # logs of the never-ending speed job are compacted to the newest five files.
+          args: [/opt/spark/bin/spark-class, org.apache.spark.deploy.history.HistoryServer]
+          env:
+            - {name: SPARK_DAEMON_MEMORY, value: 384m}
+            - name: SPARK_HISTORY_OPTS
+              value: >-
+                -Dspark.history.ui.port=18080
+                -Dspark.history.fs.logDirectory=hdfs://hdfs-namenode:8020/urban-air/spark-events
+                -Dspark.history.fs.update.interval=30s
+                -Dspark.history.fs.cleaner.enabled=true
+                -Dspark.history.fs.cleaner.maxAge=14d
+                -Dspark.history.fs.eventLog.rolling.maxFilesToRetain=5
+                -Dspark.history.store.path=/tmp/history-store
+          ports:
+            - {name: ui, containerPort: 18080}
+          resources:
+            requests: {cpu: 50m, memory: 512Mi}
+            limits: {memory: 768Mi}
+          readinessProbe:
+            httpGet: {path: /api/v1/version, port: ui}
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+      volumes:
+        - name: scratch
+          emptyDir:
+            sizeLimit: 512Mi
