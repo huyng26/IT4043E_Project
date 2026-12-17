@@ -1,13 +1,40 @@
+# Spark 3.5.8 / Java 17 / Python 3.11 image used by the streaming, archive, batch, ML,
+# benchmark and graph jobs (Compose and, through deploy/docker/Dockerfile.spark-k8s, K3s).
+#
+#   docker build -f Dockerfile.spark -t urban-air-quality-spark:local .
+#
+# Frozen contract: pyspark 3.5.8, numpy 1.26.4, pandas 2.2.3, pyarrow 17.0.0 and the
+# GraphFrames 0.8.3-spark3.5-s_2.12 jar, with `import graphframes` working without --packages.
 FROM python:3.11-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DEFAULT_TIMEOUT=120
-RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# The numeric stack is pinned here, before the sources, so editing code never re-downloads it.
+RUN pip install "pyspark==3.5.8" "numpy==1.26.4" "pandas==2.2.3" "pyarrow==17.0.0"
+
+# GraphFrames is a Spark package, not on PyPI. The jar carries its own Python package, so one
+# file serves both sides: Spark's classpath (copied into /opt/spark/jars by the K3s layer) and
+# PYTHONPATH (zipimport). Resolved at build time; the checksum fails the build if the repository
+# ever serves different bytes.
+ARG GRAPHFRAMES_VERSION=0.8.3-spark3.5-s_2.12
+ARG GRAPHFRAMES_SHA256=239f659ee3047a464eb4e011566447865d2e304844055f628deae4fbdd25b1ff
+RUN mkdir -p /usr/local/lib/graphframes \
+    && curl -fsSL -o "/usr/local/lib/graphframes/graphframes-${GRAPHFRAMES_VERSION}.jar" \
+        "https://repos.spark-packages.org/graphframes/graphframes/${GRAPHFRAMES_VERSION}/graphframes-${GRAPHFRAMES_VERSION}.jar" \
+    && echo "${GRAPHFRAMES_SHA256}  /usr/local/lib/graphframes/graphframes-${GRAPHFRAMES_VERSION}.jar" | sha256sum -c -
+
 WORKDIR /app
-COPY pyproject.toml models.py ./
-COPY collectors ./collectors
-COPY database ./database
-COPY streaming ./streaming
-RUN pip install '.[streaming]' && useradd --create-home --uid 10002 streaming && mkdir /checkpoints && chown streaming:streaming /checkpoints
+# Dockerfile.spark.dockerignore lists what enters the image: the project root files plus
+# collectors/ database/ streaming/ and, when they exist, ml/ bench/ graph/. A package that
+# does not exist yet is simply absent, so the build never depends on other branches.
+COPY . ./
+# Optional extras that are not defined yet only produce a pip warning. Running from /app
+# (and PYTHONPATH below) also makes packages outside pyproject's package list importable.
+RUN pip install '.[streaming,ml,bench]' \
+    && useradd --create-home --uid 10002 streaming && mkdir /checkpoints && chown streaming:streaming /checkpoints
+ENV PYTHONPATH=/app:/usr/local/lib/graphframes/graphframes-${GRAPHFRAMES_VERSION}.jar
 USER streaming
 # Resolve the matching Kafka connector during the build, not on every restart.
 RUN python -c "from pyspark.sql import SparkSession; from streaming.spark import KAFKA_PACKAGE; s=SparkSession.builder.master('local[1]').config('spark.jars.packages', KAFKA_PACKAGE).getOrCreate(); s.stop()"

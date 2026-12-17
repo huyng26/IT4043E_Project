@@ -13,6 +13,8 @@ resources:
   - hdfs.yaml
   - init-jobs.yaml
   - spark-speed.yaml
+  - spark-ui.yaml
+  - spark-history.yaml
   - archiver.yaml
   - collector.yaml
   - serving.yaml
