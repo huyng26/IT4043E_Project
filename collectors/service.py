@@ -12,7 +12,7 @@ from streaming.measurements import digest, parse_measurement, timestamp, utc_tim
 LOGGER = logging.getLogger(__name__)
 
 
-def stage_latest(store, response, parameter):
+def stage_latest(store, response, parameter, *, allow_new_jobs=True):
     if not isinstance(response.payload, dict) or not isinstance(
         response.payload.get("results"), list
     ):
@@ -49,19 +49,20 @@ def stage_latest(store, response, parameter):
                 payload, parameter, response.collected_at, response.request_id
             )
             job_id = f"openaq:sensor:{payload['sensorsId']}"
-            store.ensure_job(
-                job_id,
-                "openaq",
-                "sensor",
-                {
-                    "sensor_id": payload["sensorsId"],
-                    "location_id": payload["locationsId"],
-                },
-            )
+            if allow_new_jobs:
+                store.ensure_job(
+                    job_id,
+                    "openaq",
+                    "sensor",
+                    {
+                        "sensor_id": payload["sensorsId"],
+                        "location_id": payload["locationsId"],
+                    },
+                )
             if changed:
                 store.request_job(job_id)
                 store.mark_latest_dispatched(f"openaq:{payload['sensorsId']}", payload)
-            if store.get_station(f"openaq:{payload['locationsId']}") is None:
+            if allow_new_jobs and store.get_station(f"openaq:{payload['locationsId']}") is None:
                 store.ensure_job(
                     f"openaq:station:{payload['locationsId']}",
                     "openaq",

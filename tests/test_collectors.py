@@ -20,8 +20,10 @@ except ImportError as error:
     ) from None
 
 from collectors import http
+from collectors.catalog import pm25_sensor_ids, select_city_stations, station_city_key
 from collectors.http import HTTPClient, SourceHTTPError, reset_seconds
 from collectors.openaq import OpenAQ, adapt_measurement, coverage_report
+from collectors.service import stage_latest
 from collectors.settings import load_settings
 from models import MeasurementEvent
 from streaming.measurements import parse_measurement
@@ -316,6 +318,10 @@ class SettingsTests(unittest.TestCase):
             "short lease": ("scheduler", "lease_seconds", 10),
             "past days": ("weather", "past_days", 93),
             "forecast days": ("weather", "forecast_days", 17),
+            "pm25_only bool": ("openaq", "pm25_only", "true"),
+            "one_station_per_city bool": ("openaq", "one_station_per_city", 1),
+            "active_within_days int": ("openaq", "active_within_days", True),
+            "active_within_days negative": ("openaq", "active_within_days", -1),
             "multiple models": ("weather", "model", "gfs_seamless,icon_seamless"),
             "coordinates": (
                 "weather",
@@ -331,6 +337,168 @@ class SettingsTests(unittest.TestCase):
                 config[section][field] = value
             with self.subTest(label), self.assertRaises(ValueError):
                 self.load(config)
+
+
+class CitySelectionTests(unittest.TestCase):
+    def test_station_city_key_normalizes_and_falls_back(self):
+        self.assertEqual(
+            station_city_key({"country_code": "vn", "locality": " Hanoi "}),
+            "city:VN:hanoi",
+        )
+        self.assertEqual(
+            station_city_key({"country_code": "jp", "locality": "   "}),
+            "country:JP",
+        )
+        self.assertEqual(
+            station_city_key({"country_code": "vn", "locality": None}),
+            "country:VN",
+        )
+
+    def test_pm25_sensor_ids_picks_sorted_pm25_only(self):
+        station = {
+            "provider_payload": {
+                "sensors": [
+                    {"id": 99, "parameter": {"name": "o3"}},
+                    {"id": 45, "parameter": {"name": "pm25"}},
+                    {"id": 12, "parameter": {"name": "PM25"}},
+                ]
+            }
+        }
+        self.assertEqual(pm25_sensor_ids(station), [12, 45])
+
+    def test_select_city_stations_prefers_active_monitors_and_deduplicates(self):
+        stations = [
+            {
+                "_id": "openaq:1",
+                "source_id": 1,
+                "country_code": "VN",
+                "locality": "Hanoi",
+                "is_mobile": False,
+                "is_monitor": False,
+                "provider_payload": {
+                    "datetimeLast": {"utc": "2026-12-17T12:00:00Z"},
+                    "sensors": [{"id": 101, "parameter": {"name": "pm25"}}],
+                },
+            },
+            {
+                "_id": "openaq:2",
+                "source_id": 2,
+                "country_code": "VN",
+                "locality": "hanoi",
+                "is_mobile": False,
+                "is_monitor": True,
+                "provider_payload": {
+                    "datetimeLast": {"utc": "2026-12-17T10:00:00Z"},
+                    "sensors": [{"id": 202, "parameter": {"name": "pm25"}}],
+                },
+            },
+            {
+                "_id": "openaq:3",
+                "source_id": 3,
+                "country_code": "VN",
+                "locality": "Ho Chi Minh",
+                "is_mobile": True,
+                "is_monitor": True,
+                "provider_payload": {
+                    "datetimeLast": {"utc": "2026-12-17T12:00:00Z"},
+                    "sensors": [{"id": 303, "parameter": {"name": "pm25"}}],
+                },
+            },
+            {
+                "_id": "openaq:4",
+                "source_id": 4,
+                "country_code": "VN",
+                "locality": "Da Nang",
+                "is_mobile": False,
+                "is_monitor": True,
+                "provider_payload": {
+                    "datetimeLast": {"utc": "2026-12-01T00:00:00Z"},
+                    "sensors": [{"id": 404, "parameter": {"name": "pm25"}}],
+                },
+            },
+            {
+                "_id": "openaq:5",
+                "source_id": 5,
+                "country_code": "JP",
+                "locality": " ",
+                "is_mobile": False,
+                "is_monitor": True,
+                "provider_payload": {
+                    "datetimeLast": {"utc": "2026-12-17T11:00:00Z"},
+                    "sensors": [
+                        {"id": 501, "parameter": {"name": "no2"}},
+                        {"id": 502, "parameter": {"name": "pm25"}},
+                    ],
+                },
+            },
+        ]
+        selected = select_city_stations(stations, cutoff_iso="2026-12-10T00:00:00Z")
+        by_key = {key: (st["_id"], sid) for key, st, sid in selected}
+        self.assertEqual(
+            by_key,
+            {
+                "city:VN:hanoi": ("openaq:2", 202),
+                "country:JP": ("openaq:5", 502),
+            },
+        )
+
+
+class StageLatestGuardTests(unittest.TestCase):
+    def test_allow_new_jobs_false_skips_ensure_job(self):
+        class RecordingStore:
+            def __init__(self):
+                self.ensured = []
+                self.requested = []
+                self.dispatched = []
+                self.enqueued = []
+                self.finished = []
+
+            def remember_latest_snapshot(self, *_args):
+                return True
+
+            def ensure_job(self, *args, **kwargs):
+                self.ensured.append((args, kwargs))
+
+            def request_job(self, job_id):
+                self.requested.append(job_id)
+
+            def mark_latest_dispatched(self, sensor_id, payload):
+                self.dispatched.append(sensor_id)
+
+            def get_station(self, _station_id):
+                return None
+
+            def enqueue(self, *_args):
+                self.enqueued.append(_args)
+
+            def finish_response(self, request_id):
+                self.finished.append(request_id)
+
+        store = RecordingStore()
+        response = http.Response(
+            "openaq",
+            "https://api.openaq.org/v3/parameters/2/latest",
+            {},
+            {
+                "results": [
+                    {
+                        "sensorsId": 42,
+                        "locationsId": 7,
+                        "value": 15.0,
+                        "datetime": {"utc": "2026-01-01T05:00:00Z"},
+                    }
+                ]
+            },
+            "{}",
+            {},
+            COLLECTED,
+            "req-1",
+        )
+        stage_latest(store, response, {"id": 2, "name": "pm25", "units": "µg/m³"}, allow_new_jobs=False)
+        self.assertEqual(store.ensured, [])
+        self.assertEqual(store.requested, ["openaq:sensor:42"])
+        self.assertEqual(len(store.enqueued), 1)
+        self.assertEqual(store.finished, ["req-1"])
 
 
 if __name__ == "__main__":

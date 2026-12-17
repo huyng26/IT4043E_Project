@@ -847,7 +847,7 @@ class MongoDB:
         )
 
     # Durable jobs: leases prevent duplicate workers; generations retain in-flight triggers.
-    def ensure_job(self, identity, source, kind, payload, priority=10):
+    def ensure_job(self, identity, source, kind, payload, priority=10, enabled=True):
         self.db.collector_jobs.update_one(
             {"_id": identity},
             {
@@ -855,7 +855,7 @@ class MongoDB:
                     "schema_version": 2,
                     "source": source,
                     "kind": kind,
-                    "enabled": True,
+                    "enabled": bool(enabled),
                     "priority": priority,
                     "next_run_at": now(),
                     "lease_until": EPOCH,
@@ -872,13 +872,44 @@ class MongoDB:
 
     def request_job(self, identity, priority=20):
         self.db.collector_jobs.update_one(
-            {"_id": identity},
+            {"_id": identity, "enabled": True},
             {
                 "$min": {"next_run_at": now()},
                 "$inc": {"generation": 1},
                 "$set": {"priority": priority},
             },
         )
+
+    def reconcile_enabled_jobs(self, *, source, kinds, keep_ids, priority=None):
+        """Enable jobs in ``keep_ids`` and disable all other jobs of those kinds."""
+        keep_list = sorted(set(keep_ids))
+        kind_list = list(kinds)
+        enabled_count = 0
+        if keep_list:
+            enable_set = {"enabled": True}
+            if priority is not None:
+                enable_set["priority"] = priority
+            enabled_result = self.db.collector_jobs.update_many(
+                {
+                    "source": source,
+                    "kind": {"$in": kind_list},
+                    "_id": {"$in": keep_list},
+                },
+                {"$set": enable_set},
+            )
+            enabled_count = enabled_result.modified_count
+        disabled_filter = {
+            "source": source,
+            "kind": {"$in": kind_list},
+            "enabled": True,
+        }
+        if keep_list:
+            disabled_filter["_id"] = {"$nin": keep_list}
+        disabled_result = self.db.collector_jobs.update_many(
+            disabled_filter,
+            {"$set": {"enabled": False}},
+        )
+        return {"enabled": enabled_count, "disabled": disabled_result.modified_count}
 
     def claim_job(self, source, owner, lease_seconds=120, kinds=None):
         current = now()

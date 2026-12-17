@@ -8,7 +8,12 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
-from collectors.catalog import is_last_page, register_station, sync_catalog
+from collectors.catalog import (
+    is_last_page,
+    register_station,
+    sync_catalog,
+    sync_city_selection,
+)
 from collectors.http import HTTPClient
 from collectors.openaq import OpenAQ
 from collectors.service import (
@@ -88,6 +93,10 @@ class Crawler:
                     "weather",
                     {"location_id": location["location_id"]},
                 )
+        if self.config["openaq"].get("one_station_per_city") or self.config[
+            "openaq"
+        ].get("pm25_only"):
+            sync_city_selection(self.store, self.config)
 
     def _sensor(self, client, job):
         settings, checkpoint = self.config["openaq"], dict(job["checkpoint"])
@@ -141,6 +150,10 @@ class Crawler:
         page_number = (
             checkpoint.get("next_page", 1) if checkpoint.get("datetime_min") else 1
         )
+        allow_new_jobs = not (
+            self.config["openaq"].get("one_station_per_city")
+            or self.config["openaq"].get("pm25_only")
+        )
         for response in client.pages(
             f"parameters/{parameter['id']}/latest",
             start_page=page_number,
@@ -150,7 +163,9 @@ class Crawler:
             context={"kind": "openaq_latest", "parameter": parameter},
             datetime_min=scan_min,
         ):
-            stage_latest(self.store, response, parameter)
+            stage_latest(
+                self.store, response, parameter, allow_new_jobs=allow_new_jobs
+            )
             if is_last_page(response, client.page_size):
                 return now() + timedelta(
                     seconds=self.config["openaq"]["latest_interval_seconds"]

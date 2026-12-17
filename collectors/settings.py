@@ -39,6 +39,13 @@ def load_settings(path=None):
         for field in fields:
             if type(section[field]) is not int or section[field] < 1:
                 raise ValueError(f"{field} must be a positive integer")
+    for field in ("pm25_only", "one_station_per_city"):
+        value = aq.setdefault(field, False)
+        if type(value) is not bool:
+            raise ValueError(f"{field} must be boolean")
+    active_days = aq.setdefault("active_within_days", 0)
+    if type(active_days) is not int or active_days < 0:
+        raise ValueError("active_within_days must be a non-negative integer")
     if type(aq["page_size"]) is not int or not 1 <= aq["page_size"] <= 1000:
         raise ValueError("page_size must be 1..1000")
     if scheduler["lease_seconds"] < 30:
