@@ -1,16 +1,32 @@
 # Deployment and operations
 
-**Status: P3 manifests exist in [`deploy/k3s`](../deploy/k3s) and pass offline
-validation. They have never run on a cluster and nothing is provisioned.**
+**Status: the manifests in [`deploy/k3s`](../deploy/k3s), the Azure scripts in
+[`deploy/azure`](../deploy/azure), the VM scripts in [`deploy/vm`](../deploy/vm) and the
+images in [`deploy/docker`](../deploy/docker) are written and checked offline only. None of
+them has run: no VM exists, no image was built, no cluster was started and no `az` command
+was executed.** Treat the first day as the test of this page and correct it as you go.
 Use local development until contracts and images are ready; consume the two-week
-cloud window primarily for integration, assessment and demonstration.
+cloud window primarily for integration, assessment and demonstration. The step-by-step
+sequence is the [first-day runbook](#first-day-runbook).
 
 ## Candidate topology
 
-- Two Linux `Standard_D4as_v5` VMs: 4 vCPU and 16 GiB RAM each.
-- One K3s server/control-plane that also runs workloads, plus one agent.
-- Same region and private network; distinct hostnames and fixed internal addresses.
-- Per VM: 64-GiB Standard SSD OS disk and 128-GiB Standard SSD data disk.
+- Two Ubuntu Server 24.04 LTS (x64, Gen2) `Standard_D4as_v5` VMs: 4 vCPU and 16 GiB RAM
+  each, SSH-key login only. Names come from `deploy/azure/config.env`
+  (`urban-air-a`, `urban-air-b`).
+- One K3s server/control-plane that also runs workloads (node A), plus one agent (node B),
+  K3s `v1.34.13+k3s1`, Traefik and the service load balancer disabled.
+- Same region, one VNet (`10.0.0.0/16`) and subnet (`10.0.0.0/24`); static private
+  addresses `10.0.0.4` (A) and `10.0.0.5` (B); one Standard static public IP each.
+  The NSG allows SSH (22) only from the operator's address and every intra-VNet packet;
+  all other inbound traffic is denied, so Kubernetes, Kafka, MongoDB and HDFS are
+  reachable only inside the VNet or through an SSH tunnel (`deploy/azure/tunnel.sh`).
+- Per VM: 64-GiB Standard SSD (E6) OS disk, not ephemeral, and a 128-GiB Standard SSD (E10)
+  managed data disk at LUN 0, host caching None, kept when the VM is deleted, mounted at
+  `/data` by UUID with `nofail`. While the disk is not mounted `/data` is immutable, so
+  nothing can silently fill the OS disk.
+- A daily auto-shutdown (deallocate) at `AUTO_SHUTDOWN_TIME` is the safety net; the
+  procedure is `deploy/azure/stop.sh`.
 - One Kafka broker, one MongoDB instance, one HDFS NameNode, two DataNodes on
   different nodes; HDFS replication factor 2.
 - Spark applications use Kubernetes drivers/executors. Demonstrate at least two
@@ -52,10 +68,17 @@ not another mandatory dependency.
 | `init-jobs.yaml`, `config/` | Idempotent topics, HDFS directory and MongoDB schema |
 | `spark-speed.yaml`, `archiver.yaml` | Existing speed job; live raw archiver |
 | `collector.yaml`, `serving.yaml` | Crawler (0 replicas by default), API, dashboard |
-| `jobs/batch`, `jobs/archive-experiment` | On-demand Jobs, applied separately |
+| `spark-history.yaml`, `spark-ui.yaml` | Spark History Server (event logs in HDFS) and Services for the speed job's and the archiver's driver UI (port 4040) |
+| `jobs/batch`, `jobs/archive-experiment` | On-demand Jobs, applied separately; other phases add `jobs/speed-experiment`, `jobs/spark-demos`, `jobs/ml`, `jobs/bench`, `jobs/graph` |
+| `monitoring/` | **Optional** Prometheus, Grafana, exporters; never part of `apply -k deploy/k3s` |
+| `overlays/single-node/` | One-node rehearsal ([local rehearsal](../deploy/local/README.md)); not for Azure |
 | `secrets/*.env.example` | Secret templates; real values stay outside the repository |
 | `scripts/preflight.sh` | Read-only checks before applying |
+| `scripts/check-health.sh`, `collect-evidence.sh`, `run-job.sh` | Session health check, evidence snapshot, run one job directory ([below](#session-checklist-and-evidence)) |
 
+Outside `deploy/k3s`: `deploy/azure/` creates, starts, stops and destroys the VMs,
+`deploy/vm/` prepares each VM and builds the images, `deploy/docker/` holds the Spark
+Dockerfiles (including the test image) and `deploy/local/` the single-node rehearsal.
 [Operations](#operations) below has the install, start and stop commands.
 
 ### Spark submission method
@@ -70,8 +93,30 @@ to the job code is needed, and executors are removed with their driver pod.
 The archiver deliberately uses local mode in one small pod, so it keeps archiving
 while the speed job is paused. It is not part of the distribution demonstration.
 
-`deploy/docker/Dockerfile.spark-k8s` adds the Kafka connector jars, an executor
-entrypoint and a pod init process to the existing Spark image.
+`deploy/docker/Dockerfile.spark-k8s` adds the Kafka connector jars, the GraphFrames jar, an
+executor entrypoint and a pod init process to the base Spark image. The base
+(`Dockerfile.spark`) pins pyspark 3.5.8, numpy 1.26.4, pandas 2.2.3 and pyarrow 17.0.0 and
+downloads the GraphFrames `0.8.3-spark3.5-s_2.12` jar from `repos.spark-packages.org` at build
+time (checksum verified). The jar is on Spark's static classpath **and** on `PYTHONPATH`, so
+`from graphframes import GraphFrame` works on drivers and executors without `--packages`.
+Its sources come from an allowlist (`Dockerfile.spark.dockerignore`): `collectors/`,
+`database/`, `streaming/` always and `ml/`, `bench/`, `graph/` when they exist, installed with
+`.[streaming,ml,bench]` (an extra that does not exist yet is a pip warning, not an error).
+`deploy/docker/Dockerfile.spark-test` is the same stack plus PyYAML/FastAPI/httpx for CI and
+teammates.
+
+### Observability of Spark
+
+Every Spark application writes compressed, rolling event logs to
+`hdfs://hdfs-namenode:8020/urban-air/spark-events` (`spark.eventLog.*` in
+`config/spark-cluster.conf` and `spark-local.conf`). The **Spark History Server**
+(`spark-history.yaml`, 50 mCPU / 512 MiB request, 768 MiB limit) reads that directory, so
+finished batch jobs and the running speed job stay inspectable after their driver pod is gone:
+stages, SQL plans, executors per node, streaming batches. While a job runs, its own UI is on
+port 4040 (`service/spark-speed-ui`, `service/archiver-ui`). Drivers also serve
+`/metrics/prometheus` and `/metrics/executors/prometheus` (`spark.ui.prometheus.enabled`) for the
+optional monitoring. Save screenshots of the History Server's executor and SQL pages as
+report evidence; `collect-evidence.sh` saves the application list as JSON.
 
 ### Image lock
 
@@ -80,7 +125,8 @@ entrypoint and a pod init process to the existing Spark image.
 | `apache/kafka` | 3.9.1, digest-pinned | Docker Hub |
 | `mongo` | 8.0.34, digest-pinned | Docker Hub |
 | `apache/hadoop` | 3.3.6, digest-pinned; Spark's client is 3.3.4 | Docker Hub |
-| `urban-air-quality-spark-k8s:local` | Spark 3.5.8, Java 17, Python 3.11 | Built and imported on both nodes |
+| `urban-air-quality-spark-k8s:local` | Spark 3.5.8, Java 17, Python 3.11, numpy 1.26.4, pandas 2.2.3, pyarrow 17.0.0, GraphFrames 0.8.3-spark3.5-s_2.12 | Built on node A, imported on both nodes (`deploy/vm/build-images.sh`) |
+| Monitoring overlay: `prom/prometheus` v3.5.0, `grafana/grafana` 12.2.0, `danielqsj/kafka-exporter` v1.9.0, `prometheus/node-exporter` v1.9.1, `kube-state-metrics` v2.17.0 | digest-pinned | Pulled from public registries only when the optional overlay is applied |
 | `urban-air-quality-crawler:local` | `Dockerfile` | Built and imported |
 | `urban-air-quality-api:local`, `-dashboard:local` | P6 Dockerfiles | Built and imported |
 
@@ -102,7 +148,15 @@ The cluster totals 8 vCPU/32 GiB; Kubernetes allocatable is lower. Start with:
 | Active Spark driver | 0.3 | 1 GiB | 1.5 GiB |
 | Two active Spark executors | 2.0 | 6 GiB total | 8 GiB including overhead |
 | Archive worker/query envelope | 0.6 | 1.5 GiB | 2.5 GiB |
-| Remaining headroom | About 1.6 vCPU | About 13 GiB | About 5.5 GiB at listed limits |
+| Spark History Server | 0.05 | 0.5 GiB | 0.75 GiB |
+| Remaining headroom | About 1.55 vCPU | About 12.5 GiB | About 4.75 GiB at listed limits |
+
+The optional monitoring overlay adds about 0.23 vCPU, 0.6 GiB of requests and 1.5 GiB of
+limits (Prometheus, Grafana, one node-exporter per node, kube-state-metrics, kafka-exporter,
+pipeline exporter); `tests/test_deploy.py` prints the exact figures. Apply it only while no
+second heavy Spark job is running. K3s itself reserves 0.5 vCPU and 1 GiB per node
+(`bootstrap-node.sh`: `system-reserved` and `kube-reserved`), so Kubernetes allocatable is
+about 3.5 vCPU and 15 GiB per node.
 
 The manifests stay within these numbers (`tests/test_deploy.py` checks totals and the
 worst-case placement on one node), but real usage is unmeasured. JVM heap must fit inside container
@@ -207,6 +261,22 @@ Start compatibility work from the existing Spark 3.5.8/Java 17, Kafka 3.9.1 and
 MongoDB 8.0 stack. The image lock above pins the Hadoop, Spark and connector versions; P3.2 must
 confirm that combination on a real cluster. Do not choose floating latest tags.
 
+### Access control, backup and fault-tolerance summary
+
+- **Access:** SSH only from `OPERATOR_CIDR` with a key (no passwords); the Kubernetes API,
+  Kafka, MongoDB, HDFS and every UI are private and reached through `deploy/azure/tunnel.sh`.
+  The kubeconfig is `0600`; `mongo-reader` is a read-only database user used by the API and the
+  optional exporter; the Spark driver role cannot read Secrets; Grafana is anonymous
+  Viewer-only behind the tunnel.
+- **Budget safety:** budget alerts at USD 40/60/70, a daily auto-shutdown that deallocates,
+  `stop.sh` that verifies the power state, and a cost log of running hours.
+- **Data safety:** `/data` is mounted by UUID with `nofail` and is immutable while unmounted;
+  the data disks survive VM deletion; `destroy.sh` needs a flag, a terminal and the typed
+  resource-group name.
+- **Backups:** NameNode image and MongoDB dump at every stop ([below](#stop-a-session-and-deallocate)),
+  raw archive manifests verified by `streaming.archive verify`, evidence copied home.
+  HDFS replication 2 protects against one disk, not against deleting the resource group.
+
 ## Deployment gate
 
 Before spending: exact quote/quota, authorized resource group/region, tested
@@ -250,26 +320,136 @@ intervals. If cadence is unknown, expose source age and unknown freshness policy
 Planned offline hours are visible availability gaps, not source failures or a 24/7
 service guarantee. These schedules are targets to implement and measure.
 
+### First-day runbook
+
+The whole path from "no VMs" to "running and safely stopped". Commands starting with
+`deploy/azure/` run on **your machine** (they need `az`, `ssh`, `rsync`, `python3`); everything
+else runs on **node A** (`deploy/azure/ssh.sh a`) from `~/urban-air`. Nothing below has been
+executed yet. Stop at the first surprise, fix the script or this page, and continue.
+
+**1. Create the VMs** (about 15 minutes; billing starts here)
+
+```sh
+az login
+cp deploy/azure/config.env.example deploy/azure/config.env   # set OPERATOR_CIDR, AZ_LOCATION, NOTIFY_EMAIL
+deploy/azure/preflight.sh          # read-only: login, 8 vCPU quota, saved price JSON, budget summary
+deploy/azure/create.sh --dry-run   # prints every az command
+deploy/azure/create.sh             # shows the estimate, asks, creates; --yes skips the question
+deploy/azure/status.sh
+```
+
+**2. Bootstrap both nodes** (disk, kernel settings, K3s, Docker on A)
+
+```sh
+deploy/azure/sync.sh both
+deploy/azure/ssh.sh a 'cd urban-air && deploy/vm/bootstrap-node.sh a'
+# The token and A's link key travel through pipes, never through a command line:
+deploy/azure/ssh.sh a 'sudo cat /var/lib/rancher/k3s/server/node-token' | deploy/azure/ssh.sh b 'umask 077; cat > ~/node-token'
+deploy/azure/ssh.sh a 'cat ~/.ssh/node_link.pub' | deploy/azure/ssh.sh b 'cat > ~/node_link.pub'
+deploy/azure/ssh.sh b 'cd urban-air && deploy/vm/bootstrap-node.sh b --token-file ~/node-token --authorize-key-file ~/node_link.pub'
+deploy/azure/ssh.sh a 'kubectl get nodes -L urban-air/node'      # two Ready nodes, labels a and b
+```
+
+**3. Build and import the images** (on node A, about 20-30 minutes; ~6-8 GiB of Docker disk)
+
+```sh
+deploy/azure/ssh.sh a 'cd urban-air && deploy/vm/build-images.sh'
+deploy/azure/ssh.sh a 'cd urban-air && deploy/vm/post-boot-check.sh'   # /data, K3s, labels, images, secrets
+```
+
+The post-boot check reports the still-missing secrets at this point; that is expected.
+
+**4. Secrets** (on node A; the files never enter Git)
+
+```sh
+umask 077 && mkdir -p ~/urban-air-secrets
+for name in mongo-admin mongo-app mongo-reader openaq; do cp deploy/k3s/secrets/$name.env.example ~/urban-air-secrets/$name.env; done
+# edit each file: strong passwords without URL-special characters; the same ones in the MONGO_URI values
+kubectl apply -f deploy/k3s/namespace.yaml
+for name in mongo-admin mongo-app mongo-reader openaq; do
+  kubectl -n urban-air create secret generic "$name" --from-env-file="$HOME/urban-air-secrets/$name.env"
+done
+```
+
+**5. First install** (see [First install](#first-install) for the reasons)
+
+```sh
+kubectl -n urban-air create configmap hdfs-bootstrap --from-literal=HDFS_ALLOW_FORMAT=true
+deploy/k3s/scripts/preflight.sh && kubectl apply -k deploy/k3s
+kubectl -n urban-air wait --for=condition=complete job/init-topics job/init-hdfs job/init-schema --timeout=15m
+kubectl -n urban-air delete configmap hdfs-bootstrap
+kubectl -n urban-air get pods -o wide            # speed job and archiver may restart until init-hdfs has created spark-events
+deploy/k3s/scripts/check-health.sh               # expect HEALTHY (archive/speed "nothing yet" warnings are normal)
+```
+
+**6. Start the collector** (only one crawler may exist anywhere)
+
+```sh
+kubectl -n urban-air scale deployment/collector --replicas=1
+kubectl -n urban-air logs deployment/collector --tail=20
+```
+
+**7. Speed layer and archive**: both start with the install. Confirm executors on **both**
+nodes and a growing archive:
+
+```sh
+kubectl -n urban-air get pods -l spark-role=executor -o wide
+kubectl -n urban-air exec deployment/archiver -- sh -c 'python -m streaming.archive verify --root "$ARCHIVE_ROOT" --dataset live'
+deploy/azure/tunnel.sh        # on your machine; then http://localhost:4040 (speed UI) and :18080 (History Server)
+```
+
+**8. Batch job** (edit `GENERATION` in `deploy/k3s/jobs/batch/kustomization.yaml` first)
+
+```sh
+deploy/k3s/scripts/run-job.sh batch --pause-speed --timeout 60m
+```
+
+**9. Experiment replay and speed experiment.** Replay the frozen normal/noisy inputs as in the
+[quality runbook](data-quality.md#running-the-experiments), archive the experiment topics, then
+run the speed experiment. Parameters live in each job's `kustomization.yaml`:
+
+```sh
+deploy/k3s/scripts/run-job.sh archive-experiment
+deploy/k3s/scripts/run-job.sh speed-experiment --pause-speed
+```
+
+**10. ML, demos, benchmarks, graph** (one heavy Spark job at a time; the script pauses the
+speed job and always resumes it):
+
+```sh
+deploy/k3s/scripts/run-job.sh ml --pause-speed --timeout 90m
+deploy/k3s/scripts/run-job.sh spark-demos --pause-speed
+deploy/k3s/scripts/run-job.sh bench --pause-speed --timeout 120m
+deploy/k3s/scripts/run-job.sh graph --pause-speed
+```
+
+**11. Monitoring and evidence** (optional monitoring while no heavy job runs)
+
+```sh
+kubectl apply -k deploy/k3s/monitoring        # Prometheus + Grafana; remove with delete -k when done
+deploy/azure/tunnel.sh --monitoring            # on your machine: Grafana http://localhost:3000
+deploy/k3s/scripts/collect-evidence.sh --label midday
+# copy the evidence to your machine (it is ignored by Git):
+deploy/azure/ssh.sh a 'tar -C urban-air -cz data/outputs/evidence' > "evidence-$(date +%F).tgz"
+```
+
+**12. Stop** ([details](#stop-a-session-and-deallocate)): final `check-health.sh` and
+`collect-evidence.sh`, scale down, back up, copy the evidence home, then on your machine
+`deploy/azure/stop.sh` (deallocates and verifies; never just shut the guest down).
+
+**13. Every later session**: `deploy/azure/start.sh`, wait about two minutes,
+`deploy/azure/ssh.sh a 'cd urban-air && deploy/vm/post-boot-check.sh'`, then
+[Start a session](#start-a-session).
+
 ### First install
 
 Run from the repository root with `kubectl` pointing at the cluster. `NODE_A` is the
 K3s server, `NODE_B` the agent.
 
 ```sh
-# 1. Volume directories, on each VM after mounting its data disk at /data
-sudo mkdir -p /data/urban-air/{kafka,hdfs-namenode,hdfs-datanode}   # node A
-sudo mkdir -p /data/urban-air/{mongodb,hdfs-datanode}               # node B
-
-# 2. Images: build once, import on both nodes (repeat the last line per image and node)
-docker build -t urban-air-quality-crawler:local .
-docker build -f Dockerfile.spark -t urban-air-quality-spark:local .
-docker build -f deploy/docker/Dockerfile.spark-k8s -t urban-air-quality-spark-k8s:local deploy/docker
-docker save urban-air-quality-spark-k8s:local | ssh NODE_A sudo k3s ctr images import -
-
-# 3. Node labels, namespace and secrets
-kubectl label node NODE_A urban-air/node=a
-kubectl label node NODE_B urban-air/node=b
-kubectl apply -f deploy/k3s/namespace.yaml
+# 1. Volume directories and node labels: created by deploy/vm/bootstrap-node.sh on each VM.
+# 2. Images: built and imported on both nodes by deploy/vm/build-images.sh.
+# 3. Namespace and secrets
 for name in mongo-admin mongo-app mongo-reader openaq; do
   # Filled-in copies of deploy/k3s/secrets/*.env.example, kept outside the repository.
   # Use passwords without characters that need escaping in a URL.
@@ -292,8 +472,10 @@ After stopping all others: `kubectl -n urban-air scale deployment/collector --re
 
 ### Start a session
 
-1. Start the K3s server VM, then the agent. Confirm the data disks are mounted.
-2. `deploy/k3s/scripts/preflight.sh`
+1. `deploy/azure/start.sh` starts the K3s server VM, then the agent. On node A run
+   `deploy/vm/post-boot-check.sh`: it confirms the data disks are mounted and not empty,
+   K3s is healthy, both nodes carry their labels and calls the cluster preflight.
+2. `deploy/k3s/scripts/preflight.sh` (already part of the previous step)
 3. Start data services and wait for them:
 
    ```sh
@@ -316,15 +498,16 @@ After stopping all others: `kubectl -n urban-air scale deployment/collector --re
 
 5. Scale the collector to 1 if it is the only one. Open the dashboard with
    `kubectl -n urban-air port-forward service/dashboard 8080:8080`.
-6. Save evidence: `kubectl get nodes,pods -A -o wide`, executor placement
-   (`kubectl -n urban-air get pods -l spark-role=executor -o wide`), archive state
-   (below) and lag.
+6. Save evidence with `deploy/k3s/scripts/collect-evidence.sh --label start` (nodes, pods,
+   executor placement, Kafka offsets, archive frontier, lag, HDFS health, disk use) and run
+   `deploy/k3s/scripts/check-health.sh`.
 
 Never format the NameNode on each startup. Never discard a checkpoint merely
 because a job is slow. Keep live and experiment namespaces explicit in commands.
 
 ### Stop a session and deallocate
 
+0. `deploy/k3s/scripts/check-health.sh` and `deploy/k3s/scripts/collect-evidence.sh --label end`.
 1. `kubectl -n urban-air scale deployment/collector --replicas=0` and stop replays.
 2. Wait for the archiver and speed job to catch up, then record the frontier with
    the archive commands below.
@@ -342,8 +525,10 @@ because a job is slow. Keep live and experiment namespaces explicit in commands.
    ```
 
 5. `kubectl -n urban-air scale statefulset --all --replicas=0` and wait for the pods to go.
-6. Deallocate both VMs, verify that Azure reports them deallocated and record the
-   time. A guest shutdown alone keeps billing.
+6. Copy the evidence directory and the two backups off the VMs (`rsync` or `scp` through
+   `deploy/azure/ssh.sh`), then on your machine run `deploy/azure/stop.sh`. It deallocates
+   both VMs, verifies `PowerState/deallocated` and appends the times to
+   `data/outputs/azure/cost-log.csv`. A guest shutdown alone keeps billing.
 
 Volumes are retained. Deleting them is a separate, reviewed cleanup action.
 
@@ -352,13 +537,13 @@ Volumes are retained. Deleting them is a separate, reviewed cleanup action.
 Run one two-executor workload at a time:
 
 ```sh
-kubectl -n urban-air scale deployment/spark-speed --replicas=0
 # edit deploy/k3s/jobs/batch/kustomization.yaml: GENERATION, RULE_VERSION, scope
-kubectl -n urban-air delete job quality-batch --ignore-not-found
-kubectl apply -k deploy/k3s/jobs/batch
-kubectl -n urban-air wait --for=condition=complete job/quality-batch --timeout=60m
-kubectl -n urban-air scale deployment/spark-speed --replicas=1
+deploy/k3s/scripts/run-job.sh batch --pause-speed --timeout 60m
 ```
+
+`run-job.sh` scales the speed job to 0 (and waits for its executors to go), deletes the
+previous Job, applies the kustomization, waits, prints the logs and **always** scales the
+speed job back, even after a failure. The same script runs every other job directory.
 
 ### Raw archive
 
@@ -453,6 +638,41 @@ coverage, rejection/quarantine reasons, HDFS health, node memory/disk and daily 
 
 Unknown coverage and idle/no-input periods are explicit states. A fast empty
 microbatch does not prove fresh source data.
+
+### Monitoring setup (what exists)
+
+| Need | Tool | Where |
+| --- | --- | --- |
+| Node and pod CPU/memory | K3s metrics-server: `kubectl top nodes`, `kubectl top pods -A` | built into K3s; saved by `collect-evidence.sh` |
+| Spark stages, SQL plans, executor placement | Spark UI (4040) and History Server (18080) | `spark-ui.yaml`, `spark-history.yaml`, `tunnel.sh` |
+| Pod readiness, archive lag, disk, dirty keys, lag growth | `check-health.sh` (exit code 1 on a problem) | `deploy/k3s/scripts` |
+| Kafka offsets, consumer groups, HDFS health, archive verify, MongoDB counts | `collect-evidence.sh` | `data/outputs/evidence/<date>/<time>/` |
+| Dashboards over time (optional) | Prometheus + Grafana, 3 days of data | `deploy/k3s/monitoring` |
+| Money | Azure budget alerts, `status.sh`, cost log | `deploy/azure` |
+
+Consumer-group lag needs care: Structured Streaming and the archiver keep their offsets in
+checkpoints and manifests, not in Kafka consumer groups, so `kafka-consumer-groups.sh` is
+saved as evidence but shows nothing for them. The real lag is the Kafka log end minus the
+speed query's newest committed checkpoint offset, respectively the archiver's newest manifest
+(`scripts/offset_lag.py`; the optional exporter computes the same for Grafana).
+
+### Session checklist and evidence
+
+At the start, every 30-60 minutes and before stopping:
+
+1. `deploy/k3s/scripts/check-health.sh` - non-zero exit means act now: a pod not ready, the
+   archiver more than 50,000 records behind, a data disk above 75 %, lag growing between two runs,
+   more than 1,000 dirty keys. Thresholds are environment variables (`ARCHIVE_LAG_MAX`,
+   `DISK_MAX_PCT`, `DIRTY_MAX`, `LAG_GROWTH_MIN`). Warnings: speed lag, stale `speed_batches`,
+   restarts.
+2. `deploy/k3s/scripts/collect-evidence.sh --label <moment>`; each snapshot has an `INDEX.md`
+   with commit, times and a SHA-256 per file.
+3. `deploy/azure/status.sh` for power state and logged hours; compare the estimate with the
+   Azure cost analysis page once a day.
+4. Screenshots: History Server (executors on both nodes, a SQL plan), Grafana dashboard.
+
+Evidence directories are ignored by Git; copy them off the VMs before every stop and
+index them in the report.
 
 ### Evidence and backups
 

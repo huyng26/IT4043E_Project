@@ -74,3 +74,6 @@ terraform.tfstate.*
 
 # Preserve placeholders in otherwise empty directories
 !.gitkeep
+
+# Azure deployment: local configuration and cached state (docs/deployment.md)
+deploy/azure/config.env
