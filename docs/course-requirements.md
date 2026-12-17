@@ -18,66 +18,66 @@ presentations in weeks 13–15. Ask the instructor about anything we need beyond
 cluster evidence). **Partial**: some of it exists. **Planned**: in a phase, no code
 yet. **Gap**: not in the plan yet; this page proposes where it goes.
 
-Last reviewed against `main` at `7cf352c` (P3, P5 and P6 merged).
+Last reviewed against `main` at `ec3098c` (P3.2 infra, P4 speed, P4.6 demos, P7 forecasting, P8.2 benchmarks and P9 GraphFrames merged; Spark/K3s runs pending on Azure VMs).
 
 ## Summary
 
 | Area | Status | Main remaining work |
 | --- | --- | --- |
-| Lambda architecture, end to end | Partial | P4: live speed products; P8: one run from source to dashboard |
-| Technology stack | Partial | P3.2: run the stack on Kubernetes with real HDFS |
-| Spark skills (18 items) | 7 done, 6 partial, 5 planned or gap | P4.6 streaming demos, P7 MLlib and joins, P8.2 performance evidence |
-| Report: problem, architecture, implementation | Partial | Big-data suitability analysis; monitoring setup |
-| Report: Lessons Learned | Gap | Write lessons as we go, using the template below |
+| Lambda architecture, end to end | Partial | Code complete; run end-to-end on real data on K3s (P8.1) |
+| Technology stack | Partial | P3.2: execute Azure scripts, build images, run K3s with real HDFS and 2-node Spark executors |
+| Spark skills (18 items) | 18 code written (all pending VM/cluster evidence) | Run Spark tests on Node A and execute all jobs on real/benchmark data to save plans and metrics |
+| Report: problem, architecture, implementation | Partial | Big-data suitability analysis; collect real monitoring evidence |
+| Report: Lessons Learned | Gap | Write lessons across the 11 categories as cluster runs produce numbers |
 
-The biggest risk is deployment: until P3.2 runs, everything has only run on Docker
-Compose or locally, and the guidelines say "Docker alone is not encouraged".
+The biggest risk is deployment: until P3.2 runs, everything has only run in CI or locally on Docker Compose, and the guidelines say "Docker alone is not encouraged".
 
 ## General requirements
 
 | Requirement | Our answer | Status | Evidence or remaining work |
 | --- | --- | --- | --- |
-| A complete system that solves a real-world problem | Urban PM2.5 monitoring, data-quality comparison and 1–24 h forecasting | Done (design) | [Architecture](architecture.md#scope-and-sample) |
-| Lambda **or** Kappa architecture | Lambda: speed layer, batch layer from immutable archive, per-key serving resolver | Partial | Batch (`streaming/quality_batch.py`) and resolver (`database/serving.py`) exist; live speed products are P4 |
-| End-to-end pipeline: ingestion, processing, storage, visualization | Collectors → Kafka → Spark → HDFS/MongoDB → FastAPI → React | Partial | Each stage exists; they have never all run together on real data. P4 then P8.1 |
+| A complete system that solves a real-world problem | Urban PM2.5 monitoring, data-quality comparison and 1–24 h forecasting | Done (design + code) | [Architecture](architecture.md#scope-and-sample) |
+| Lambda **or** Kappa architecture | Lambda: speed layer (`streaming/speed.py`), batch layer (`streaming/quality_batch.py`) from immutable archive, per-key serving resolver (`database/serving.py`) | Partial | Code complete (`streaming/speed.py`, `streaming/speed_core.py`, `database/speed.py`, `deploy/k3s/spark-speed.yaml`, `deploy/k3s/jobs/speed-experiment/`); needs cluster execution and parity proof |
+| End-to-end pipeline: ingestion, processing, storage, visualization | Collectors → Kafka → Spark → HDFS/MongoDB → FastAPI → React | Partial | All stages implemented; needs one real-data end-to-end run on K3s (P8.1) |
 
 ## Technical requirements
 
 | Component | Required | Our choice | Status | Evidence or remaining work |
 | --- | --- | --- | --- | --- |
-| Data processing | Apache Spark | PySpark 3.5.8 | Done | `streaming/spark.py`, `streaming/archive.py`, `streaming/spark_products.py`, `streaming/quality_batch.py` |
-| Distributed storage | HDFS or equivalent | HDFS raw archive, replication 2 | Partial | Archiver and batch read `hdfs://` roots; never run on a real HDFS cluster (P3.2) |
+| Data processing | Apache Spark | PySpark 3.5.8 | Done | `streaming/spark.py`, `streaming/speed.py`, `streaming/archive.py`, `streaming/spark_products.py`, `streaming/quality_batch.py`, `streaming/demos/`, `ml/`, `bench/` |
+| Distributed storage | HDFS or equivalent | HDFS raw archive, replication 2 | Partial | Archiver, batch, speed checkpoints, ML, benchmarks and demos target `hdfs://` roots (`init-hdfs.sh`); never run on a real HDFS cluster (P3.2) |
 | Message queue | Kafka, RabbitMQ, … | Kafka 3.9.1 | Done | Compose today; K3s manifest in `deploy/k3s/kafka.yaml` |
 | Database | NoSQL | MongoDB 8.0 | Done | [MongoDB storage](data-contracts.md#mongodb-storage) |
-| Deployment | Kubernetes or cloud; "Docker alone is not encouraged" | K3s on two Azure VMs | Partial | Manifests in `deploy/k3s` pass offline checks only. P3.2 (local K3s first, then Azure) |
+| Deployment | Kubernetes or cloud; "Docker alone is not encouraged" | K3s on two Azure VMs | Partial | Azure scripts (`deploy/azure/`), VM bootstrap (`deploy/vm/`), K3s manifests, single-node rehearsal (`deploy/local/README.md`) and runbook written; needs the cluster run (P3.2) |
 
 ## Spark skills
 
 The guidelines require "intermediate-level Spark skills" across six groups. Each row
 needs evidence in the report: the code, the query plan or output, and a short
-explanation. "Done" below means the code exists; most rows still need a run on real
-data or the cluster to produce report evidence.
+explanation. "Done (code)" below means the code and tests are written; every new
+P4–P9 module still needs Spark test execution on Node A and a cluster run to produce
+report evidence.
 
 | Group | Item | Where we show it | Status | Phase |
 | --- | --- | --- | --- | --- |
-| Complex aggregations | Window functions, advanced aggregation | Revision and delivery selection with `Window.partitionBy` and conditional aggregation in `streaming/spark_products.py`; rolling lags/means for forecast features | Done; rolling features planned | P5, P7.1 |
-| | Pivot and unpivot | Weather unpivot to one row per variable and pivot back (`spark_products.py`) | Done | P5 |
-| | Custom aggregation functions | Coverage-weighted station/day statistic as a Pandas aggregate UDF | Gap | P4.6 |
-| Advanced transformations | Multiple stages of transformations | Parse → repair → revisions → quality → products (`spark_products.py`) | Done | P5 |
-| | Chaining complex operations | Same pipeline, plus explode/higher-order aggregation | Done | P5 |
-| | Custom UDFs for business logic | Rules run in `mapPartitions`, not as a UDF. Add a quality-classification UDF and compare it with a native expression | Partial | P4.6 |
-| Join operations | Broadcast joins | Small cutoff-range table broadcast in `spark_products.read_archive`; add catalog/station-mapping dimension | Done (small); extend | P5, P7.1 |
-| | Sort-merge joins | PM2.5 history × weather history for features, shown in the executed plan | Planned | P7.1 |
-| | Multiple-join optimization | PM2.5 + weather + catalog feature join: filter early, align keys, broadcast dimensions; before/after plans | Planned | P7.1 |
-| Performance optimization | Partition pruning and bucketing | Batch writes `partitionBy("date")`; still need a date-filtered read showing `PartitionFilters`. Bucketing: benchmark tables bucketed by station | Partial | P8.2 |
-| | Caching and persistence | `persist(MEMORY_AND_DISK)` and explicit `unpersist` in `quality_batch.py` and the streaming jobs; need cold/warm timings | Done; timings planned | P8.2 |
-| | Query optimization and execution plans | `quality_batch --explain-path` saves formatted plans; collect them on real data | Done; evidence planned | P8.2 |
-| Streaming processing | Structured Streaming, various output modes | Live job uses `foreachBatch`. Add small diagnostic queries in append, update and complete mode | Partial | P4.6 |
-| | Watermarking and late data | Late corrections handled by revision selection, not `withWatermark`. Add a diagnostic 24 h watermark and report dropped-late counts | Gap | P4.6 |
-| | State management; exactly-once | Checkpoints, idempotent Mongo writes and fenced archive commits give exactly-once *results*; no stateful operator yet. Add a stateful aggregation and a crash/replay test | Partial | P4.6, P8.3 |
-| Advanced analytics | Machine learning (MLlib) | GBTRegressor vs persistence, horizons 1–24 h | Planned | P7 |
-| | Graph processing (GraphFrames) | Station graph from distance and correlation; connected components or PageRank | Planned (optional) | P9 — see below |
-| | Statistics, time series | Flatline/spike warnings exist in Python (`streaming/quality/warnings.py`); add Spark correlations, percentiles and rolling statistics | Partial | P7.1 |
+| Complex aggregations | Window functions, advanced aggregation | Revision/delivery selection (`streaming/spark_products.py`), rolling lags/means (`ml/quality_features.py`), and `percentile_approx`/`rollup`/`cube`/rolling window (`streaming/demos/advanced_agg.py`) | Done (code; cluster evidence pending) | P5, P4.6, P7.1 |
+| | Pivot and unpivot | Weather unpivot to one row per variable and pivot back (`streaming/spark_products.py`) | Done (cluster evidence pending) | P5 |
+| | Custom aggregation functions | Coverage-weighted station/day PM2.5 grouped-aggregate `pandas_udf` in `groupBy` and `Window` (`streaming/demos/custom_agg.py`) | Done (code; VM tests & evidence pending) | P4.6 |
+| Advanced transformations | Multiple stages of transformations | Parse → repair → revisions → quality → products (`streaming/spark_products.py`) | Done (cluster evidence pending) | P5 |
+| | Chaining complex operations | Same pipeline, plus explode/higher-order aggregation | Done (cluster evidence pending) | P5 |
+| | Custom UDFs for business logic | Vectorized `pandas_udf` quality classification vs. native Spark expressions with parity & plan/timing comparison (`streaming/demos/udfs.py`) | Done (code; VM tests & evidence pending) | P4.6 |
+| Join operations | Broadcast joins | Cutoff-range broadcast (`streaming/spark_products.py:read_archive`) and station catalog + station-weather mapping broadcast (`ml/features.py`) | Done (code; VM tests & evidence pending) | P5, P7.1 |
+| | Sort-merge joins | PM2.5 history × weather history as-of join with `SortMergeJoin` plan assertion (`ml/features.py`) and join-strategy benchmark (`bench/run.py:joins`) | Done (code; VM tests & evidence pending) | P7.1, P8.2 |
+| | Multiple-join optimization | PM2.5 + weather + catalog + labels feature join before/after filter-early + broadcast optimisation (`ml/features.py:build_features`, `plans.txt`) | Done (code; VM tests & evidence pending) | P7.1 |
+| Performance optimization | Partition pruning and bucketing | Partitioned vs. unpartitioned date-range pruning, dynamic partition pruning on/off, and `bucketBy("station_id")` join without `Exchange` (`bench/generate.py`, `bench/run.py:{pruning,bucketing}`) | Done (code; VM tests & evidence pending) | P8.2 |
+| | Caching and persistence | `persist(MEMORY_AND_DISK)` in batch/streaming plus `MEMORY_ONLY` vs. `MEMORY_AND_DISK` vs. none cold/warm timings and storage memory (`bench/run.py:caching`) | Done (code; VM tests & evidence pending) | P8.2 |
+| | Query optimization and execution plans | `quality_batch --explain-path` plus AQE coalesce/skew join, broadcast threshold, Parquet `PushedFilters`, join strategies and shuffle partition sweep (`bench/run.py`, `bench/report.py`) | Done (code; VM tests & evidence pending) | P8.2 |
+| Streaming processing | Structured Streaming, various output modes | Authoritative `foreachBatch` (`streaming/speed.py`) plus isolated diagnostic `append`, `update` and `complete` queries (`streaming/demos/output_modes.py`) | Done (code; VM tests & evidence pending) | P4, P4.6 |
+| | Watermarking and late data | Diagnostic 1 h PM2.5 tumbling window with configurable `withWatermark`, `dropDuplicatesWithinWatermark`, and `numRowsDroppedByWatermark` (`streaming/demos/watermark.py`) | Done (code; VM tests & evidence pending) | P4.6 |
+| | State management; exactly-once | Checkpoints, idempotent Mongo writes, `tests/test_speed_spark.py` crash/replay test (`streaming/speed.py`), plus `applyInPandasWithState` stateful flatline/spike monitor (`streaming/demos/stateful.py`) | Done (code; VM tests & cluster recovery pending) | P4, P4.6, P8.3 |
+| Advanced analytics | Machine learning (MLlib) | Pooled `GBTRegressor` vs. persistence baseline, horizons 1–24 h, chronological splits, noise robustness, Mongo store & API routes (`ml/{train,predict,robustness}.py`, `database/forecasts.py`, `deploy/k3s/jobs/ml/`) | Done (code; VM tests & real-history run pending) | P7 |
+| | Graph processing (GraphFrames) | Station graph from haversine grid bucketing + optional PM2.5 correlation; connected components, PageRank, triangle count (`bench/graph.py`, `deploy/k3s/jobs/graph/`) | Done (code; VM tests & cluster run pending) | P9 |
+| | Statistics, time series | Flatline/spike warnings (`streaming/quality/warnings.py`), Spark per-station correlations/quantiles/autocorrelation (`ml/features.py:time_series_statistics`), and `percentile_approx`/rolling stats (`streaming/demos/advanced_agg.py`) | Done (code; VM tests & evidence pending) | P7.1, P4.6 |
 
 Rules for the evidence, kept from the earlier coursework plan:
 
@@ -107,9 +107,9 @@ pollution transport.
 | | Components and roles | [Architecture: ownership](architecture.md#ownership) | Done |
 | | Data-flow and interaction diagrams | [Diagrams](diagrams/README.md) | Done; regenerate images once the design is final |
 | 3. Implementation details | Source code with documentation | Repository and these docs | Partial; grows with each phase |
-| | Environment-specific configuration | `config/`, `.env.example`, `deploy/k3s/config/`, `deploy/k3s/secrets/*.env.example` | Done |
-| | Deployment strategy | [Deployment and operations](deployment.md) | Partial; never run (P3.2) |
-| | Monitoring setup | Only a list of what to watch ([monitoring minimum](deployment.md#monitoring-minimum)); no tool chosen | Gap — see below |
+| | Environment-specific configuration | `config/`, `.env.example`, `deploy/azure/config.env.example`, `deploy/k3s/config/`, `deploy/k3s/overlays/single-node/`, `deploy/k3s/secrets/*.env.example` | Done |
+| | Deployment strategy | [Deployment and operations](deployment.md) | Partial; scripts and runbook written, never run (P3.2) |
+| | Monitoring setup | Chosen: metrics-server + Spark UI/History Server + `check-health.sh` and `collect-evidence.sh`; optional Prometheus/Grafana in `deploy/k3s/monitoring/` ([monitoring setup](deployment.md#monitoring-setup-what-exists)) | Partial; code written, cluster evidence pending |
 | 4. Lessons learned | Lessons in the template below, across the 11 categories | Nothing written | Gap |
 
 **Monitoring.** Choose something that fits the two-node budget, for example: K3s

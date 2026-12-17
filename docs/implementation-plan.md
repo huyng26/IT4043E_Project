@@ -171,9 +171,13 @@ and changed contract versions. **Boundary:** no claim of distributed correctness
 
 **Depends on:** P0/P1 contracts. P2 can proceed independently after interfaces freeze.
 
-**Status (2026-12-07):** code for P3.1 and P3.3–P3.6 is implemented; P3.2 and P3.7
-are not started. The gate is **open**: nothing has run on Kubernetes. See the
-[P3 handoff](evidence/p3-k3s-archive-handoff.md).
+**Status (2026-12-17):** code, scripts, and manifests for P3.1–P3.6 (including Azure
+provisioning, VM bootstrap, Spark History Server, optional monitoring, evidence/health
+scripts, and single-node rehearsal in `deploy/local/README.md`) are implemented; monitoring
+headroom numbers (P3.7) are in `docs/deployment.md#initial-cluster-resource-envelope`.
+The gate remains **open**: nothing has run on Azure or Kubernetes yet. See the
+[P3 archive handoff](evidence/p3-k3s-archive-handoff.md) and
+[P3.2 infra handoff](evidence/p3-2-infra-handoff.md).
 
 Tasks:
 
@@ -213,6 +217,14 @@ last committed manifest; storage deletion is never the default rollback.
 ## P4 — Distributed speed layer and hourly products
 
 **Depends on:** P2/P3. **Reuse:** executor-partition writes and guarded revision logic.
+
+**Status (2026-12-17):** code, manifests, and tests for P4.1–P4.5 (`streaming/speed.py`,
+`streaming/speed_core.py`, `streaming/run_admin.py`, `database/speed.py`,
+`deploy/k3s/spark-speed.yaml`, `deploy/k3s/jobs/speed-experiment/`) and P4.6
+(`streaming/demos/`, `deploy/k3s/jobs/spark-demos/`) are implemented; see the
+[P4 speed handoff](evidence/p4-speed-layer-handoff.md) and
+[P4.6 Spark demos handoff](evidence/p4-6-spark-demos-handoff.md). The gate stays **open**
+pending Spark test runs on Node A and real-cluster evidence.
 
 Tasks:
 
@@ -308,6 +320,11 @@ error-state checks and startup guide.
 
 **Depends on:** P1 feasibility, P2 quality, P5 stable features.
 
+**Status (2026-12-17):** code, manifests, API wiring, and tests for P7.1–P7.6 (`ml/`,
+`database/forecasts.py`, `api/`, `deploy/k3s/jobs/ml/`) are implemented; see the
+[P7 handoff](evidence/p7-forecasting-handoff.md). The gate stays **open** pending Spark
+test runs on Node A and evaluation on genuine multi-week P1 history.
+
 Tasks:
 
 - **P7.1:** Implement `ml/quality_features.py` and feature snapshots with event time,
@@ -336,6 +353,14 @@ do not claim P7 complete using fabricated history.
 
 **Depends on:** P6/P7 and all preceding core gates.
 
+**Status (2026-12-17):** P8.2 benchmark tooling (`bench/generate.py`, `bench/run.py`,
+`bench/report.py`, `deploy/k3s/jobs/bench/`) and P8.6 monitoring tooling
+(`deploy/k3s/scripts/{check-health,collect-evidence}.sh`, Spark History Server, optional
+`deploy/k3s/monitoring/`) are written and ready for cluster execution; see the
+[P8.2/P9 handoff](evidence/p8-2-p9-bench-graph-handoff.md) and
+[P3.2 infra handoff](evidence/p3-2-infra-handoff.md). P8.1–P8.7 acceptance remains **open**
+until the cluster runs and course report are completed.
+
 Tasks:
 
 - **P8.1:** Execute the end-to-end use cases on Kubernetes with both data domains.
@@ -362,6 +387,10 @@ are explicitly marked for instructor confirmation.
 and shutdown/retention decision.
 
 ## P9 — Optional graph extension
+
+**Status (2026-12-17):** station graph implementation (`bench/graph.py`,
+`deploy/k3s/jobs/graph/`, `tests/test_bench_graph.py`) is written and ready for cluster
+execution; see the [P8.2/P9 handoff](evidence/p8-2-p9-bench-graph-handoff.md).
 
 Only after core gates pass and budget/time remain. The course guidelines list
 GraphFrames among the Spark skills, so aim for at least a small version; see

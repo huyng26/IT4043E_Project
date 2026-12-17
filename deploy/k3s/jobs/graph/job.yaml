@@ -40,9 +40,8 @@ spec:
           envFrom:
             - configMapRef: {name: app-config}
             - configMapRef: {name: station-graph-params}
-            # Only read when STATIONS=mongo. mongo-app is what the batch job uses; a read-only
-            # mongo-reader would be better (docs/evidence/p8-2-p9-bench-graph-handoff.md).
-            - secretRef: {name: mongo-app}
+            # Only read when STATIONS=mongo; uses the read-only mongo-reader user.
+            - secretRef: {name: mongo-reader}
           resources:
             requests: {cpu: 300m, memory: 1Gi}
             limits: {memory: 1536Mi}

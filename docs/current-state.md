@@ -1,28 +1,32 @@
 # Current implementation
 
 Reviewed against the repository on 2026-12-03; capability map updated on
-2026-12-14 after P3, P5 and P6 merged (`7cf352c`). This is an implementation inventory,
-not a claim that external services are currently running.
+2026-12-17 after P3.2 infra, P4 speed layer, P4.6 Spark demos, P7 forecasting,
+P8.2 benchmarks, and P9 GraphFrames merged (`ec3098c`). This is an
+implementation inventory, not a claim that external services or cluster jobs
+have run on Azure yet.
 
 ## Capability map
 
 | Area | Existing code | Remaining work |
 | --- | --- | --- |
-| Collection | `collectors/`: OpenAQ global discovery/latest/detail/history; independent Open-Meteo polling | Bounded profile, real multisource snapshot, coverage proof |
-| Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter and wrapper v2 |
+| Collection | `collectors/`: OpenAQ global discovery/latest/detail/history; independent Open-Meteo polling | Bounded profile (P1.1/P1.2), real multisource snapshot, coverage proof |
+| Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter |
 | Reliability | Durable jobs, leases, API budgets, captured responses, cursors, ACK-driven outbox | Automated Kubernetes recovery evidence |
-| Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility and distributed quality-aware aggregation |
-| Live processing | `streaming/processing.py`, `streaming/spark.py`: four source topics, validation, executor-partition Mongo writes | Hourly speed products |
-| Serving storage | `database/`: schema v2, immutable revisions, guarded current/latest facts, weather vintages | Coverage products, batch generations, reconciled reads |
+| Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility on real data |
+| Live & experiment speed (P4) | `streaming/speed.py`, `streaming/speed_core.py`, `streaming/run_admin.py`, `database/speed.py`: hourly PM2.5 + weather speed products, `speed_batches` metrics, `experiment_runs` & catalog registration, `deploy/k3s/spark-speed.yaml`, `deploy/k3s/jobs/speed-experiment/` | Run Spark tests and live/experiment jobs on K3s |
+| Diagnostic Spark demos (P4.6) | `streaming/demos/` (`output_modes`, `watermark`, `stateful`, `udfs`, `custom_agg`, `advanced_agg`), `deploy/k3s/jobs/spark-demos/` | Run Spark tests and jobs on K3s; collect evidence bundles |
+| Serving storage | `database/`: schema v2, immutable revisions, guarded current/latest facts, weather vintages, product/speed/forecast validators & indexes | Real-cluster validation |
 | Local quality | `streaming/quality/`, replay and evaluation modules (v1, PM2.5) | — |
-| Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py`, `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection, Kafka/Spark wrapper-v2 dispatch |
-| Quality transport | `quality_spark.py`, `database/quality_schema.py`: isolated topic/database, decisions/receipts | Multisource dispatch, archival, distributed aggregation, recovery automation |
+| Paired quality (P2, local) | `streaming/quality_paired.py`, `quality/contracts_v2.py` (`EXPERIMENT_TOPICS` exact allowlist), `rules_v2.py`, `warnings.py`, `paired_run.py`, `quality_paired_evaluation.py` | Real-snapshot run, spike/flatline injection |
+| Quality transport | `quality_spark.py`, `streaming/speed.py` (wrapper-v2 exact allowlist), `database/quality_schema.py`: isolated topics/database, decisions/receipts/products | Run end-to-end on real K3s Kafka/MongoDB |
 | Raw archive (P3) | `streaming/archive.py`: byte-exact Kafka archive, checksums, fenced commits, cutoff export | Run on real HDFS and Kubernetes |
-| Batch (P5, synthetic only) | `streaming/quality_batch.py`, `spark_products.py`, `live_batch.py`, `batch_admin.py`: rebuild from an archive cutoff, immutable generations, atomic pointer | Real archive data; speed/batch agreement needs P4 |
-| Serving resolver (P5) | `database/serving.py`, `database/products.py`: per-key batch/speed selection, dirty keys, invalidations | Speed side stays empty until P4 writes it |
-| API/UI (P6) | `api/` FastAPI routes on the P5 resolver, report builder and opt-in demo; `dashboard/` React views; both images | Real data; experiment station list and quality records need run catalogs; browser tests |
-| ML | `ml/quality_features.py` | Placeholder |
-| Deployment (P3) | Compose profiles; `deploy/k3s` manifests, Spark-on-K8s image, preflight script (offline-validated only) | Run on K3s: HDFS, executor pods, volumes, recovery |
+| Batch (P5, synthetic only) | `streaming/quality_batch.py`, `spark_products.py`, `live_batch.py`, `batch_admin.py`: rebuild from an archive cutoff, immutable generations, atomic pointer | Real archive data; cluster speed/batch agreement proof |
+| Serving resolver (P5) | `database/serving.py`, `database/products.py`: per-key batch/speed selection, dirty keys, invalidations; speed writer wired in `streaming/speed_core.py` | Run reconciled batch + speed on K3s |
+| API/UI (P6) | `api/` FastAPI routes on P5 resolver + wired `/api/v1/forecasts` and `/api/v1/models/{model_id}/metrics`, report builder, opt-in demo; `dashboard/` React views; both images | Real data; browser checks on live/experiment cluster output |
+| Forecasting (P7) | `ml/` (`quality_features.py`, `features.py`, `train.py`, `predict.py`, `robustness.py`, `common.py`), `database/forecasts.py`, `deploy/k3s/jobs/ml/` | Run Spark tests on Node A; evaluate on genuine multi-week P1 history |
+| Benchmarks & station graph (P8.2, P9) | `bench/` (`generate.py`, `run.py`, `report.py`, `graph.py`), `deploy/k3s/jobs/bench/`, `deploy/k3s/jobs/graph/` | Run Spark/GraphFrames tests and 100k/1M workloads on K3s |
+| Deployment & monitoring (P3.2) | Compose profiles; `deploy/azure/*`, `deploy/vm/*`, `deploy/k3s` (K3s manifests, Spark History Server, optional Prometheus/Grafana, `check-health.sh`, `collect-evidence.sh`, `run-job.sh`, single-node overlay, `deploy/local/README.md`) | None run yet (no VM, no image build, no `kubectl apply`) |
 
 ## Preserve these behaviors
 
@@ -46,9 +50,10 @@ Accepted does not imply usable. Latest observation does not necessarily mean
 latest usable observation. Non-PM2.5 records can be retained without entering
 PM2.5 means.
 
-Quality wrapper v1 supports only `air_quality_raw`. The CLI permits a topic
-prefix but the dispatcher matches the exact `quality_replay_raw` topic; adding
-topics needs coordinated validation and dispatch changes.
+Quality wrapper v1 supports only `air_quality_raw`. The earlier CLI topic-prefix vs.
+dispatcher mismatch is resolved: `streaming/quality/contracts_v2.py` (`EXPERIMENT_TOPICS`)
+defines one exact topic allowlist shared by `streaming/quality_replay.py`,
+`streaming/quality_spark.py`, `streaming/speed.py`, and `deploy/k3s/config/create-topics.sh`.
 
 Snapshot v1 accepts both `air_quality_raw` and `weather_raw` as validated frozen
 baseline inputs. Its byte-level row wrapper preserves exact envelope/key bytes;
@@ -57,10 +62,12 @@ wrapper version and does not implement weather cleaning. The pure weather source
 validator lives in `streaming/source_contracts.py` and remains available from
 `streaming.processing`; its live behavior is unchanged.
 
-Source envelope v1, serving MongoDB schema v2 and quality wrapper/schema v1 are
-different version domains. Quality Spark stores decisions and receipts, not a
-completed hourly speed product. The API reads products through the P5 resolver;
-live serving is batch-only until P4. The ML module is a placeholder.
+Source envelope v1, serving MongoDB schema v2, quality wrapper/schema v1, product schema v1,
+speed schema v1, and forecast schema v1 are distinct version domains. The new pre-VM branches
+(P3.2 infra, P4 speed layer, P4.6 Spark demos, P7 forecasting, P8.2 benchmarks, P9 GraphFrames)
+passed GitHub Actions pure-Python/collector/API/dashboard CI on merge (`ec3098c`), while Spark,
+GraphFrames, Docker image builds, Azure scripts, and K3s manifests have **not** yet been
+executed on a cluster.
 
 Most service behavior is unit-tested using fakes. Do not claim a real integration
 suite merely because documentation mentions an environment toggle.
