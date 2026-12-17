@@ -1,0 +1,213 @@
+# node-exporter: CPU, memory and the /data disk of each VM. It needs the host's /proc, /sys and
+# a read-only view of / (the only hostPath/hostNetwork use in the repository; the permanent
+# stack in deploy/k3s has none). It runs unprivileged as "nobody" and cannot write to the host.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: node-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: node-exporter
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      hostNetwork: true
+      hostPID: false
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        runAsNonRoot: true
+      containers:
+        - name: node-exporter
+          image: quay.io/prometheus/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
+          args:
+            - --path.procfs=/host/proc
+            - --path.sysfs=/host/sys
+            - --path.rootfs=/host/root
+            - --web.listen-address=:9100
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/kubelet/.+|var/lib/rancher/.+)($|/)
+            - --no-collector.wifi
+            - --no-collector.hwmon
+          ports:
+            - {name: metrics, containerPort: 9100}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /, port: metrics}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: proc, mountPath: /host/proc, readOnly: true}
+            - {name: sys, mountPath: /host/sys, readOnly: true}
+            - {name: root, mountPath: /host/root, readOnly: true, mountPropagation: HostToContainer}
+      volumes:
+        - name: proc
+          hostPath: {path: /proc}
+        - name: sys
+          hostPath: {path: /sys}
+        - name: root
+          hostPath: {path: /}
+---
+# kube-state-metrics: pod readiness and restarts, deployments, jobs.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-state-metrics
+spec:
+  selector:
+    app.kubernetes.io/name: kube-state-metrics
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-state-metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-state-metrics
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-state-metrics
+    spec:
+      serviceAccountName: kube-state-metrics
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 65534
+        runAsNonRoot: true
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0@sha256:2bbc915567334b13632bf62c0a97084aff72a36e13c4dabd5f2f11c898c5bacd
+          args:
+            - --port=8080
+            - --telemetry-port=8081
+            - --resources=pods,deployments,statefulsets,daemonsets,jobs,nodes,persistentvolumeclaims
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: telemetry, containerPort: 8081}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /readyz, port: telemetry}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+---
+# kafka-exporter: log-end offsets per topic partition (and consumer groups, if any commit).
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-exporter
+spec:
+  selector:
+    app.kubernetes.io/name: kafka-exporter
+  ports:
+    - name: http
+      port: 9308
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-exporter
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: kafka-exporter
+          image: danielqsj/kafka-exporter:v1.9.0@sha256:4150e46b2e9697ac30e4be8de03ec1704b4bdc7037577b83b8d35a32be298c16
+          args:
+            - --kafka.server=kafka:29092
+            - --web.listen-address=:9308
+            - --refresh.metadata=60s
+          ports:
+            - {name: http, containerPort: 9308}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 96Mi}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65534
+---
+# pipeline-exporter: archive and speed positions (from HDFS) and MongoDB counts/dirty keys.
+# Reuses the Spark image, which already has Python and pymongo.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pipeline-exporter
+spec:
+  selector:
+    app.kubernetes.io/name: pipeline-exporter
+  ports:
+    - name: http
+      port: 9216
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pipeline-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pipeline-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pipeline-exporter
+    spec:
+      serviceAccountName: app
+      enableServiceLinks: false
+      containers:
+        - name: exporter
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args: [python, /opt/exporter/pipeline_exporter.py]
+          env:
+            - {name: SPEED_CHECKPOINT, value: /urban-air/checkpoints/speed/live/live/v1}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - secretRef: {name: mongo-reader}
+          ports:
+            - {name: http, containerPort: 9216}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: script, mountPath: /opt/exporter, readOnly: true}
+      volumes:
+        - name: script
+          configMap:
+            name: pipeline-exporter

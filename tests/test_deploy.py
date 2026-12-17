@@ -4,10 +4,12 @@ These read the files only. They do not prove that anything runs on a cluster.
 """
 
 import importlib.util
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -19,8 +21,21 @@ from streaming.archive import parser as archive_parser
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 K3S = DEPLOY / "k3s"
 CONFIG = K3S / "config"
-MANIFESTS = sorted(p for p in K3S.rglob("*.yaml") if p.parent != CONFIG)
+MONITORING = K3S / "monitoring"
+OVERLAYS = K3S / "overlays"
+SCRIPTS = K3S / "scripts"
+# The permanent stack and the on-demand jobs. The optional monitoring kustomization and the
+# overlays have their own tests below: they are applied separately and are not bound by the
+# permanent stack's rules (for example node-exporter must read the host).
+MANIFESTS = sorted(
+    p
+    for p in K3S.rglob("*.yaml")
+    if p.parent != CONFIG and MONITORING not in p.parents and OVERLAYS not in p.parents
+)
 BASH = shutil.which("bash")
+# docs/deployment.md "Initial cluster resource envelope": cluster-wide headroom left after
+# the listed workload groups, including the Spark History Server (0.05 vCPU, 0.5/0.75 GiB).
+HEADROOM = {"cpu": 1.55, "memory_request": 12.5, "memory_limit": 4.75}
 
 
 def spark_conf(name):
@@ -54,7 +69,7 @@ class TextTests(unittest.TestCase):
         for image in seen:
             self.assertRegex(
                 image,
-                r"^(urban-air-quality-[a-z0-9-]+:local|[a-z/]+:\d[\w.]*@sha256:[0-9a-f]{64})$",
+                r"^(urban-air-quality-[a-z0-9-]+:local|[a-z0-9./-]+:v?\d[\w.]*@sha256:[0-9a-f]{64})$",
             )
 
     def test_no_secret_values_are_stored(self):
@@ -262,6 +277,7 @@ class ManifestTests(unittest.TestCase):
             ("collector", "api", "dashboard"): (0.4, 1, 1.5),
             ("spark-speed",): (0.3, 1, 1.5),
             ("archiver",): (0.6, 1.5, 2.5),
+            ("spark-history",): (0.05, 0.5, 0.75),
             ("quality-batch",): (0.3, 1, 1.5),
         }
         for names, budget in groups.items():
@@ -280,7 +296,7 @@ class ManifestTests(unittest.TestCase):
             for k in ("spark.executor.memory", "spark.executor.memoryOverhead")
         )
         executor_cpu = float(conf["spark.kubernetes.executor.request.cores"])
-        floating = ["spark-speed", "archiver", "collector", "api", "dashboard"]
+        floating = ["spark-speed", "archiver", "collector", "api", "dashboard", "spark-history"]
         for pinned in (["kafka", "hdfs-namenode"], ["mongodb"]):
             names = [*pinned, "hdfs-datanode", *floating]  # every floating pod lands here
             cpu = executor_cpu + sum(self.requests(n)[0] for n in names)
@@ -385,6 +401,373 @@ class ManifestTests(unittest.TestCase):
                     archive_parser().parse_args(text)
                     found += 1
         self.assertEqual(found, 3)
+
+
+class InfrastructureTextTests(unittest.TestCase):
+    """Images, scripts and configuration that never run in unit tests, checked as text."""
+
+    def read(self, path):
+        return (DEPLOY.parent / path).read_text()
+
+    def test_image_contract_is_pinned_in_the_dockerfiles(self):
+        base = self.read("Dockerfile.spark")
+        for pin in ("pyspark==3.5.8", "numpy==1.26.4", "pandas==2.2.3", "pyarrow==17.0.0"):
+            self.assertIn(pin, base)
+        self.assertIn("GRAPHFRAMES_VERSION=0.8.3-spark3.5-s_2.12", base)
+        self.assertRegex(base, r"GRAPHFRAMES_SHA256=[0-9a-f]{64}")
+        self.assertIn("sha256sum -c", base)
+        self.assertIn("https://repos.spark-packages.org/graphframes/graphframes/", base)
+        # import graphframes works on driver and executors without --packages
+        self.assertRegex(base, r"ENV PYTHONPATH=/app:\S*graphframes-\$\{GRAPHFRAMES_VERSION\}\.jar")
+        self.assertIn(".[streaming,ml,bench]", base)
+        cluster = self.read("deploy/docker/Dockerfile.spark-k8s")
+        self.assertIn("/usr/local/lib/graphframes/graphframes-*.jar", cluster)
+        self.assertIn("/opt/spark/jars/", cluster)
+        self.assertNotIn(":latest", base + cluster)
+
+    def test_spark_image_context_is_an_allowlist_that_tolerates_missing_packages(self):
+        lines = self.read("Dockerfile.spark.dockerignore").splitlines()
+        self.assertEqual(lines[1], "*")
+        allowed = {line[1:] for line in lines if line.startswith("!")}
+        self.assertTrue(
+            {"pyproject.toml", "models.py", "collectors", "database", "streaming"} <= allowed
+        )
+        self.assertTrue({"ml", "bench", "graph"} <= allowed)  # copied only when they exist
+        self.assertIn("COPY . ./", self.read("Dockerfile.spark"))
+
+    def test_test_image_matches_the_contract(self):
+        text = self.read("deploy/docker/Dockerfile.spark-test")
+        for pin in ("numpy==1.26.4", "pandas==2.2.3", "pyarrow==17.0.0", "pyyaml"):
+            self.assertIn(pin, text)
+        self.assertIn("graphframes:graphframes:0.8.3-spark3.5-s_2.12", text)
+
+    def test_every_local_image_in_the_manifests_is_built_by_the_build_script(self):
+        used = set()
+        for path in MANIFESTS + sorted(MONITORING.glob("*.yaml")):
+            used |= set(re.findall(r"image:\s*(urban-air-quality-[a-z0-9-]+:local)", path.read_text()))
+        script = self.read("deploy/vm/build-images.sh")
+        for image in used:
+            self.assertIn(image, script)
+
+    def test_hdfs_layout_is_created_once_and_events_are_logged_to_it(self):
+        script = (CONFIG / "init-hdfs.sh").read_text()
+        for name in ("spark-events", "features", "models", "bench", "graph", "diagnostics", "checkpoints"):
+            self.assertRegex(script, rf"\b{name}\b")
+        self.assertIn("hdfs dfs -mkdir -p", script)
+        history = (K3S / "spark-history.yaml").read_text()
+        for name in ("spark-cluster.conf", "spark-local.conf"):
+            conf = spark_conf(name)
+            self.assertEqual(conf["spark.eventLog.enabled"], "true", name)
+            self.assertEqual(conf["spark.eventLog.compress"], "true", name)
+            self.assertEqual(
+                conf["spark.eventLog.dir"], "hdfs://hdfs-namenode:8020/urban-air/spark-events", name
+            )
+        self.assertIn(
+            "-Dspark.history.fs.logDirectory=" + spark_conf("spark-cluster.conf")["spark.eventLog.dir"],
+            history,
+        )
+        self.assertEqual(spark_conf("spark-cluster.conf")["spark.ui.prometheus.enabled"], "true")
+
+    def test_azure_and_vm_scripts_keep_secrets_off_the_command_line(self):
+        bootstrap = (DEPLOY / "vm" / "bootstrap-node.sh").read_text()
+        self.assertIn("--token-file", bootstrap)
+        self.assertNotRegex(bootstrap, r"K3S_TOKEN=|--token\s+\S")
+        self.assertIn("v1.34.13+k3s1", bootstrap)
+        self.assertIn("nofail", bootstrap)
+        self.assertIn("wipefs --no-act", bootstrap)  # format only a disk without any signature
+        self.assertIn("blkid -o value -s TYPE", bootstrap)
+
+    def test_bootstrap_creates_the_directories_the_volumes_use(self):
+        bootstrap = (DEPLOY / "vm" / "bootstrap-node.sh").read_text()
+        storage = (K3S / "storage.yaml").read_text()
+        for directory in set(re.findall(r"path: /data/urban-air/([\w-]+)", storage)):
+            self.assertIn(directory, bootstrap)
+
+    def test_archive_and_speed_health_use_the_real_frontier_files(self):
+        library = (SCRIPTS / "cluster-lib.sh").read_text()
+        self.assertIn("archive-manifests", library)
+        self.assertIn("/commits", library)
+        self.assertIn("/offsets/", library)
+        self.assertIn("STREAMING_CHECKPOINT_LOCATION", library)
+        health = (SCRIPTS / "check-health.sh").read_text()
+        for needle in ("pod not ready", "archive lag", "DISK_MAX_PCT", "growing", "dirty keys"):
+            self.assertIn(needle, health)
+        evidence = (SCRIPTS / "collect-evidence.sh").read_text()
+        for needle in (
+            "kubectl get nodes,pods -A -o wide", "kubectl top nodes", "spark-role=executor",
+            "kafka-consumer-groups.sh", "dfsadmin -report", "hdfs fsck", "streaming.archive verify",
+            "spark-history", "data/outputs/evidence",
+        ):  # fmt: skip
+            self.assertIn(needle, evidence)
+        code = "\n".join(line for line in evidence.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotRegex(code, r"kubectl[^\n]* (delete|apply|scale|patch|create)\b")
+
+    def test_read_only_scripts_never_modify_the_cluster(self):
+        for name in ("check-health.sh", "cluster-lib.sh", "preflight.sh"):
+            code = "\n".join(
+                line for line in (SCRIPTS / name).read_text().splitlines() if not line.lstrip().startswith("#")
+            )
+            self.assertNotRegex(code, r"kubectl[^\n]* (delete|apply|scale|patch|create|label)\b", name)
+
+    def test_run_job_always_resumes_the_speed_job(self):
+        script = (SCRIPTS / "run-job.sh").read_text()
+        self.assertIn("trap resume_speed EXIT", script)
+        self.assertIn("--pause-speed", script)
+        self.assertIn("delete job", script)
+        self.assertIn("apply -k", script)
+
+
+def load_module(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class OffsetLagTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lag = load_module(SCRIPTS / "offset_lag.py", "offset_lag")
+        cls.exporter = load_module(MONITORING / "pipeline_exporter.py", "pipeline_exporter")
+
+    CHECKPOINT = (
+        'v1\n{"batchWatermarkMs":0,"batchTimestampMs":1,"conf":{"x":"y"}}\n'
+        '{"air_quality_raw":{"0":120,"1":100,"2":90},"weather_raw":{"0":10,"1":10,"2":10}}\n'
+    )
+    MANIFEST = json.dumps(
+        {"cutoff": [
+            {"topic": "air_quality_raw", "topic_epoch": "e1", "partition": 0, "start_offset": 0, "end_offset": 99},
+            {"topic": "air_quality_raw", "topic_epoch": "e1", "partition": 1, "start_offset": 0, "end_offset": 49},
+            {"topic": "weather_raw", "topic_epoch": "e1", "partition": 0, "start_offset": 0, "end_offset": 9},
+        ]}
+    )  # fmt: skip
+    KAFKA = "air_quality_raw:0:150\nair_quality_raw:1:100\nair_quality_raw:2:90\nweather_raw:0:10\nnoise line\n"
+
+    def test_kafka_log_end_parsing_ignores_noise(self):
+        self.assertEqual(
+            self.lag.parse_kafka_end(self.KAFKA),
+            {"air_quality_raw": {"0": 150, "1": 100, "2": 90}, "weather_raw": {"0": 10}},
+        )
+
+    def test_checkpoint_offsets_skip_the_metadata_line(self):
+        parsed = self.lag.parse_checkpoint_offsets(self.CHECKPOINT)
+        self.assertEqual(parsed["air_quality_raw"], {"0": 120, "1": 100, "2": 90})
+        self.assertNotIn("conf", parsed)
+
+    def test_archive_frontier_is_one_past_the_last_committed_offset(self):
+        self.assertEqual(
+            self.lag.parse_manifest_frontier(self.MANIFEST),
+            {"air_quality_raw": {"0": 100, "1": 50}, "weather_raw": {"0": 10}},
+        )
+
+    def test_lag_is_log_end_minus_position_and_never_negative(self):
+        end = self.lag.parse_kafka_end(self.KAFKA)
+        speed = self.lag.lag(end, self.lag.parse_checkpoint_offsets(self.CHECKPOINT))
+        self.assertEqual(speed["topics"]["air_quality_raw"]["lag"], 30)  # 150-120, 0, 0
+        archive = self.lag.lag(end, self.lag.parse_manifest_frontier(self.MANIFEST))
+        # partition 2 was never archived: counted from offset 0, partition 1 is 50 behind
+        self.assertEqual(archive["topics"]["air_quality_raw"]["partitions"], {"0": 50, "1": 50, "2": 90})
+        self.assertEqual(self.lag.lag({"t": {"0": 5}}, {"t": {"0": 9}})["total_lag"], 0)
+
+    def test_a_topic_nobody_read_is_reported_instead_of_invented(self):
+        result = self.lag.lag({"source_catalog": {"0": 7}}, {"air_quality_raw": {"0": 1}})
+        self.assertTrue(result["topics"]["source_catalog"]["unread"])
+        self.assertEqual(result["total_lag"], 0)
+
+    def test_exporter_parsers_agree_with_the_script_helpers(self):
+        self.assertEqual(
+            self.exporter.parse_checkpoint_offsets(self.CHECKPOINT),
+            self.lag.parse_checkpoint_offsets(self.CHECKPOINT),
+        )
+        self.assertEqual(
+            self.exporter.parse_manifest_frontier(self.MANIFEST),
+            self.lag.parse_manifest_frontier(self.MANIFEST),
+        )
+
+    def test_exporter_escapes_label_values(self):
+        line = self.exporter.sample("m", 1, topic='a"b\\c')
+        self.assertEqual(line, 'm{topic="a\\"b\\\\c"} 1')
+
+
+@unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML: pip install '.[deploy]'")
+class HistoryAndMonitoringTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import yaml
+
+        def load(path):
+            return [o for o in yaml.safe_load_all(path.read_text()) if o]
+
+        cls.yaml = yaml
+        cls.load = staticmethod(load)
+        cls.history = load(K3S / "spark-history.yaml")
+        cls.ui = load(K3S / "spark-ui.yaml")
+        resources = yaml.safe_load((MONITORING / "kustomization.yaml").read_text())["resources"]
+        cls.monitoring = [o for name in resources for o in load(MONITORING / name)]
+        cls.main_workloads = {
+            o["metadata"]["name"]: o
+            for p in MANIFESTS
+            if p.name != "kustomization.yaml"
+            for o in load(p)
+            if o["kind"] in ("Deployment", "StatefulSet", "Job")
+        }
+
+    def workload_kinds(self, kinds=("Deployment", "DaemonSet")):
+        return [o for o in self.monitoring if o["kind"] in kinds]
+
+    @staticmethod
+    def pod_requests(workload):
+        cpu = request = limit = 0.0
+        for container in workload["spec"]["template"]["spec"]["containers"]:
+            cpu += amount(container["resources"]["requests"]["cpu"], CPU)
+            request += amount(container["resources"]["requests"]["memory"], MEMORY)
+            limit += amount(container["resources"]["limits"]["memory"], MEMORY)
+        return cpu, request, limit
+
+    def test_history_server_reads_the_event_directory_and_is_bounded(self):
+        service, deployment = self.history
+        self.assertEqual(service["spec"]["ports"][0]["port"], 18080)
+        pod = deployment["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        self.assertEqual(container["image"], "urban-air-quality-spark-k8s:local")
+        self.assertEqual(container["imagePullPolicy"], "Never")
+        self.assertIn("org.apache.spark.deploy.history.HistoryServer", container["args"])
+        self.assertEqual(pod["serviceAccountName"], "app")  # no Kubernetes API access
+        self.assertLessEqual(amount(container["resources"]["limits"]["memory"], MEMORY), 1)
+
+    def test_spark_ui_services_select_the_permanent_spark_pods(self):
+        services = {s["metadata"]["name"]: s for s in self.ui}
+        self.assertEqual(services["spark-speed-ui"]["spec"]["selector"], {"app.kubernetes.io/name": "spark-speed"})
+        self.assertEqual(services["spark-speed-ui"]["spec"]["ports"][0]["port"], 4040)
+        self.assertEqual(services["archiver-ui"]["spec"]["selector"], {"app.kubernetes.io/name": "archiver"})
+        for name in ("spark-ui.yaml", "spark-history.yaml"):
+            self.assertIn(name, (K3S / "kustomization.yaml").read_text())
+
+    def test_monitoring_is_not_part_of_the_permanent_stack(self):
+        listed = (K3S / "kustomization.yaml").read_text()
+        self.assertNotIn("monitoring", listed)
+        self.assertNotIn("overlays", listed)
+
+    def test_monitoring_images_are_pinned_by_digest_and_workloads_are_bounded(self):
+        for workload in self.workload_kinds():
+            pod = workload["spec"]["template"]["spec"]
+            name = workload["metadata"]["name"]
+            self.assertIs(pod["enableServiceLinks"], False, name)
+            for container in pod["containers"]:
+                image = container["image"]
+                if not image.endswith(":local"):
+                    self.assertRegex(image, r":v?\d[\w.]*@sha256:[0-9a-f]{64}$", name)
+                else:
+                    self.assertEqual(container["imagePullPolicy"], "Never", name)
+                self.assertIn("readinessProbe", container, name)
+                self.assertTrue(container["resources"]["requests"]["cpu"], name)
+                self.assertTrue(container["resources"]["limits"]["memory"], name)
+                self.assertIs(container["securityContext"]["allowPrivilegeEscalation"], False, name)
+
+    def test_monitoring_exposes_nothing_and_only_node_exporter_touches_the_host(self):
+        for path in MONITORING.glob("*.yaml"):
+            text = path.read_text()
+            self.assertNotRegex(text, r"NodePort|LoadBalancer|externalIPs|hostPort|kind:\s*Ingress\b|privileged:\s*true", path.name)
+            self.assertNotRegex(text, r"(?m)^kind:\s*Secret\b|secretGenerator", path.name)
+        for workload in self.workload_kinds():
+            pod = workload["spec"]["template"]["spec"]
+            host_access = bool(pod.get("hostNetwork")) or any("hostPath" in v for v in pod.get("volumes", []))
+            self.assertEqual(host_access, workload["metadata"]["name"] == "node-exporter", workload["metadata"]["name"])
+        (node_exporter,) = [w for w in self.workload_kinds(("DaemonSet",))]
+        for mount in node_exporter["spec"]["template"]["spec"]["containers"][0]["volumeMounts"]:
+            self.assertTrue(mount["readOnly"], mount["name"])
+
+    def test_only_the_pipeline_exporter_holds_database_credentials(self):
+        holders = {}
+        for workload in self.workload_kinds():
+            for container in workload["spec"]["template"]["spec"]["containers"]:
+                for source in container.get("envFrom", []):
+                    if "secretRef" in source:
+                        holders.setdefault(source["secretRef"]["name"], set()).add(workload["metadata"]["name"])
+        self.assertEqual(holders["mongo-reader"], {"pipeline-exporter"})  # read-only user
+        self.assertEqual(set(holders) - {"mongo-reader", "grafana-admin"}, set())
+        for role in (o for o in self.monitoring if o["kind"] in ("Role", "ClusterRole")):
+            for rule in role["rules"]:
+                self.assertFalse({"secrets", "*"} & set(rule.get("resources", [])))
+                self.assertFalse({"create", "update", "patch", "delete", "*"} & set(rule["verbs"]))
+
+    def test_kustomization_references_exist_and_the_dashboard_parses(self):
+        kustomization = self.yaml.safe_load((MONITORING / "kustomization.yaml").read_text())
+        for resource in kustomization["resources"]:
+            self.assertTrue((MONITORING / resource).is_file(), resource)
+        for generator in kustomization["configMapGenerator"]:
+            for entry in generator["files"]:
+                self.assertTrue((MONITORING / entry.split("=")[-1]).is_file(), entry)
+        dashboard = json.loads((MONITORING / "urban-air.json").read_text())
+        self.assertGreaterEqual(len(dashboard["panels"]), 12)
+        expressions = " ".join(t["expr"] for panel in dashboard["panels"] for t in panel["targets"])
+        for metric in ("node_filesystem_avail_bytes", "kube_pod_container_status_restarts_total",
+                       "kafka_topic_partition_current_offset", "urban_air_archive_next_offset",
+                       "urban_air_dirty_keys", "metrics_executor_activeTasks"):  # fmt: skip
+            self.assertIn(metric, expressions)
+        config = (MONITORING / "prometheus.yml").read_text()
+        for job in ("cadvisor", "node-exporter", "kube-state-metrics", "kafka", "pipeline", "spark-executors"):
+            self.assertIn(f"job_name: {job}", config)
+        self.yaml.safe_load(config)
+
+    def test_monitoring_fits_the_headroom_and_its_requests_are_reported(self):
+        cpu = request = limit = 0.0
+        rows = []
+        for workload in self.workload_kinds():
+            copies = 2 if workload["kind"] == "DaemonSet" else 1  # one per node
+            numbers = [value * copies for value in self.pod_requests(workload)]
+            rows.append((workload["metadata"]["name"], *numbers))
+            cpu, request, limit = cpu + numbers[0], request + numbers[1], limit + numbers[2]
+        report = "\n".join(f"  {name:20s} cpu {c:.3f}  request {r:.3f} GiB  limit {m:.3f} GiB" for name, c, r, m in rows)
+        print(
+            f"\nmonitoring overlay (not in the permanent stack): cpu {cpu:.2f} vCPU, "
+            f"memory request {request:.2f} GiB, memory limit {limit:.2f} GiB\n{report}",
+            file=sys.stderr,
+        )
+        self.assertLessEqual(cpu, HEADROOM["cpu"] / 2)  # at most half of the headroom
+        self.assertLessEqual(request, HEADROOM["memory_request"] / 4)
+        self.assertLessEqual(limit, HEADROOM["memory_limit"] / 2)
+
+    def test_permanent_stack_with_history_server_fits_each_node(self):
+        conf = spark_conf("spark-cluster.conf")
+        executor_memory = sum(float(conf[k].rstrip("g")) for k in ("spark.executor.memory", "spark.executor.memoryOverhead"))
+        executor_cpu = float(conf["spark.kubernetes.executor.request.cores"])
+
+        def totals(names):
+            cpu = executor_cpu
+            limit = executor_memory
+            for name in names:
+                c, _, m = self.pod_requests(self.main_workloads[name])
+                copies = 1
+                cpu, limit = cpu + c * copies, limit + m * copies
+            return cpu, limit
+
+        floating = ["spark-speed", "archiver", "collector", "api", "dashboard", "spark-history"]
+        for pinned in (["kafka", "hdfs-namenode", "hdfs-datanode"], ["mongodb", "hdfs-datanode"]):
+            cpu, limit = totals([*pinned, *floating])
+            self.assertLessEqual(cpu, 4 - 0.75, pinned)  # K3s keeps 0.5 reserved; 0.75 is stricter
+            self.assertLessEqual(limit, 16 - 2, pinned)
+
+    def test_overlay_differs_from_the_base_only_in_the_documented_settings(self):
+        overlay = OVERLAYS / "single-node"
+        cluster = {**spark_conf("spark-cluster.conf")}
+        modified = dict(line.split(None, 1) for line in (overlay / "spark-cluster.conf").read_text().splitlines()
+                        if line and not line.startswith("#"))  # fmt: skip
+        changed = {k for k in cluster if cluster[k].strip() != modified.get(k, "").strip()}
+        self.assertEqual(changed, {"spark.executor.instances", "spark.hadoop.dfs.replication", "spark.sql.shuffle.partitions"})
+        self.assertEqual(modified["spark.hadoop.dfs.replication"].strip(), "1")
+        base_hdfs = hadoop_conf("hdfs-site.xml")
+        tree = ET.parse(overlay / "hdfs-site.xml").getroot()
+        single = {p.findtext("name"): p.findtext("value") for p in tree.iter("property")}
+        self.assertEqual({k for k in base_hdfs if base_hdfs[k] != single[k]}, {"dfs.replication", "dfs.datanode.du.reserved"})
+        self.assertEqual(single["dfs.replication"], "1")
+        local = (overlay / "spark-local.conf").read_text()
+        self.assertIn("spark.hadoop.dfs.replication 1", local)
+        kustomization = self.yaml.safe_load((overlay / "kustomization.yaml").read_text())
+        self.assertEqual(kustomization["resources"], ["../.."])
+        patched = {p["target"]["name"] for p in kustomization["patches"]}
+        self.assertTrue({"hdfs-datanode", "mongodb", "urban-air-mongodb", "kafka", "archiver"} <= patched)
 
 
 if __name__ == "__main__":

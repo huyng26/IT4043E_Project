@@ -1,0 +1,25 @@
+# The Spark driver UIs of the two permanent Spark pods, as stable Services for port-forwarding
+# (`kubectl -n urban-air port-forward service/spark-speed-ui 4040:4040`). The speed job runs
+# in cluster mode with executors on both nodes: its UI shows jobs, stages, executors and the
+# Structured Streaming tab. /metrics/prometheus on the same port feeds the optional monitoring.
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-speed-ui
+spec:
+  selector:
+    app.kubernetes.io/name: spark-speed
+  ports:
+    - name: ui
+      port: 4040
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: archiver-ui
+spec:
+  selector:
+    app.kubernetes.io/name: archiver
+  ports:
+    - name: ui
+      port: 4040
