@@ -1,0 +1,20 @@
+# Speed layer for ONE experiment run, drained once (--available-now), then the Job ends.
+# Writes decisions, facts, hourly products, run and station catalog to the experiment
+# database with its own checkpoint (<ARCHIVE_ROOT>/checkpoints/speed/experiment/<run>/...).
+# Edit RUN_ID/TOPICS/RULE_VERSION, delete the previous Job of that name, then
+# `kubectl apply -k deploy/k3s/jobs/speed-experiment`. Re-running the same run resumes from
+# its checkpoint; delete the checkpoint directory only on purpose (docs/streaming.md).
+# One normal/noisy pair runs one Job after the other, never together with batch/training.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: speed-experiment-params
+    literals:
+      - RUN_ID=REPLACE-ME
+      - TOPICS=quality_replay_noisy # exact: quality_replay_normal | quality_replay_noisy | quality_replay_raw
+      - RULE_VERSION=rules-v2

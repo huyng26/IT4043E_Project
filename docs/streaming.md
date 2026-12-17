@@ -1,74 +1,195 @@
 # Streaming and raw archival
 
-## Implemented live path
+## Live path
 
 ```text
-OpenAQ / Open-Meteo → collector outbox → Kafka → Spark → serving MongoDB
+OpenAQ / Open-Meteo → collector outbox → Kafka → Spark (speed) → serving MongoDB
 ```
 
-`streaming.spark` subscribes to four live topics:
+`streaming.speed --scope live` is the live Spark job (P4; it replaces `streaming.spark` in
+`deploy/k3s/spark-speed.yaml`). It subscribes to four topics:
 
-| Topic | Projection |
+| Topic | Projection (strict, unchanged) | Speed products |
+| --- | --- | --- |
+| `air_quality_raw` | Revisions, current measurements, latest detailed measurements | Hourly PM2.5 |
+| `weather_raw` | Weather vintages | Weather variables |
+| `air_quality_latest` | Source latest snapshots | none |
+| `source_catalog` | Catalog and station-weather mappings | none |
+
+`streaming.processing` still validates envelopes/identities, prepares source facts and keeps
+malformed records with raw bytes in `stream_rejections`. Spark 3.5.8 uses `foreachBatch` and
+executor-partition MongoDB writes. Defaults are a 30-second trigger and 10,000 offsets per
+trigger. `streaming.spark` stays as the projection-only job (and the rollback path); never run
+both against the same serving database.
+
+Write failures fail the batch and Spark retries from the checkpoint. Deterministic identities,
+insert-only facts and guarded publication make that safe. This is at-least-once execution with
+exactly-once *results*, not a transaction spanning Kafka and MongoDB.
+
+## Speed layer — P4
+
+Status: code and unit/Spark fake-store tests written (static checks only on the authoring host;
+pending execution on the cluster VM). **Nothing here has run against real Kafka, MongoDB, HDFS or
+a cluster.** See the [handoff](evidence/p4-speed-layer-handoff.md) for what ran and what did not.
+
+### One engine, two scopes
+
+| | live | experiment |
+| --- | --- | --- |
+| Command | `python -m streaming.speed --scope live` | `python -m streaming.speed --scope experiment --run-id R --topics T --available-now` |
+| Topics | the four above | one or more of `quality_replay_raw` (wrapper v1), `quality_replay_normal`, `quality_replay_noisy` (wrapper v2) |
+| Rules | rules-v2 (`--rule-version`) | rules-v2, or rules-v1 for wrapper v1 |
+| Database | `MONGO_DATABASE` (`urban_air_quality`) | `QUALITY_MONGO_DATABASE` (`urban_air_quality_quality`), refused if live/collector |
+| Serving keys | scope `live`, run `live` | scope `experiment`, run = `--run-id` |
+| Checkpoint | `<ARCHIVE_ROOT>/checkpoints/speed/live/live/v2` | `<ARCHIVE_ROOT>/checkpoints/speed/experiment/<run>/v1-<topic hash>` |
+
+Code: `streaming/speed_core.py` (plain Python, the executable specification),
+`streaming/speed.py` (Spark stages and CLI), `database/speed.py` (collections).
+
+**Exact topic allowlist (P4.1).** `streaming.quality.contracts_v2.EXPERIMENT_TOPICS` is the only
+list. The wrapper v1 publisher accepts exactly `quality_replay_raw`; `streaming.quality_spark`
+(v1 decisions only) accepts exactly `quality_replay_raw`; `streaming.speed` accepts any subset of
+the three; `deploy/k3s/config/create-topics.sh` creates exactly those. There is no prefix match
+anywhere, which resolves the old CLI/dispatcher mismatch. `tests/test_speed_core.py` checks the
+script against the list.
+
+### One micro-batch
+
+1. **Decide.** Each record goes through the shared rules (`streaming.products.decide_record`),
+   the same function the batch layer uses, so speed and batch cannot disagree about a record.
+   Live also runs the strict projection above, which may reject a record the shared rules would
+   repair; the products follow the shared rules, the projections stay strict (P4.1: shared
+   preprocessing, strict source-envelope checks and raw rejections retained).
+   Experiments store decisions and receipts in `quality_decisions`/`quality_receipts` like
+   `streaming.quality_spark` (rules-v1 on wrapper v1 keeps the v1 decision shape); wrapper
+   faults and conflicting redeliveries go to `quality_rejections`; records the rules cannot
+   process at all go to `speed_rejections` (experiment) or `stream_rejections` (live).
+2. **Register, write, apply.** For each product key a decision changes: `register_change`
+   *before* the fact, then the insert-only fact in `speed_facts`, then `mark_applied`. A
+   decision already stored under another Kafka position is a duplicate and writes nothing. A
+   PM2.5 change also registers the station's later hours that already have a key, because
+   warnings-v1 reads up to 24 h of history.
+3. **Recompute.** Every affected key plus up to `--dirty-limit` dirty keys (the retry list) is
+   recomputed from *all* its stored facts: `begin_recompute` → `pm25_hour_product` /
+   `weather_product` → `publish_speed`. Publishing is refused if an input changed meanwhile (up
+   to 3 attempts, then the key stays dirty). Unusable results are explicit null products.
+4. **Finish.** The driver `advance_frontier`s the batch's product-topic offsets (topic epochs are
+   Kafka topic IDs, like the archive's; `--gap-epoch` has the archive's meaning), writes one
+   `speed_batches` document and prints one JSON log line.
+
+Counts never come from counters: coverage, observation and usable counts are recomputed from the
+stored unique facts, so retries, restarts and duplicate delivery cannot change them. A null
+correction retracts a mean because revisions are selected before usability; a missing weather
+variable never touches the others; coverage is in [0,1] or null with a reason; a stale
+recomputation cannot publish.
+
+Executors do the writing (one MongoDB client per partition). The driver only receives one small
+metrics row per partition and the distinct affected keys' identifiers through a shuffle
+(`reduceByKey`), never records. Dirty keys are retried when the next batch arrives; an idle
+stream does not retry until new data comes.
+
+### Product contexts
+
+`--catalog-file` (same format as the batch job) supplies the coverage catalog; without it
+coverage is null with `catalog_not_provided`. A key computed with a catalog records
+`catalog_version`, so a batch generation built without that catalog is not served for it. The
+experiment run and station catalog are written for the API: the first wrapper seen registers the
+immutable `experiment_runs` document (run ID, comparison ID, mode, snapshot hash, rule version,
+injector version if given, `created_at`) and each PM2.5 station seen gets a minimal row in
+`stations` (stationary, `pm25`; names and coordinates stay null because the snapshot has none);
+`--catalog-file`/`--mapping-file` add stations and `station_weather` rows at start-up.
+`python -m streaming.run_admin register-run --run-dir <paired run> [--injector-version V]`
+registers both modes before any job runs. First writer wins; a run ID with another comparison
+or mode is an error.
+
+### Metrics (P4.5): `speed_batches`
+
+One document per micro-batch, in the live or experiment database. `_id` is a BSON `ObjectId`
+(so cluster monitoring can read its timestamp for staleness checks), and `batch_key` is a unique
+`<query>|<checkpoint version>|<batch id>` string (a retried batch replaces its metrics and
+increments `attempts` without changing `_id`). TTL 14 days on `created_at`; the only TTL in the
+layer. Also printed as one JSON line (`"event": "speed_batch"`) and visible in the Spark UI
+(port 4040) as job group `<query>-<batch id>`.
+
+| Field | Meaning |
 | --- | --- |
-| `air_quality_raw` | Revisions, current measurements, latest detailed measurements |
-| `weather_raw` | Weather vintages |
-| `air_quality_latest` | Source latest snapshots |
-| `source_catalog` | Catalog and station-weather mappings |
+| `_id`, `batch_key` | BSON `ObjectId` (timestamp for staleness checks); unique `<query>|<checkpoint_version>|<batch_id>` |
+| `scope`, `run_id`, `rule_version`, `query`, `checkpoint_version`, `batch_id` | identity |
+| `input_rows` | Kafka records in the batch |
+| `outcomes` | `accepted`, `quarantined`, `rejected`, `other_run`, `not_processed`, `conflicts` (records) |
+| `decisions` | decided records by disposition (`accepted`, `quarantined`) |
+| `duplicates` | decided records already stored from another Kafka position |
+| `projection_rejections` | live: strict source-envelope rejections |
+| `facts_written`, `not_hourly` | new fact rows; accepted records that feed no hourly product |
+| `keys` | `affected`, `dirty_retried`, `recomputed`, `published`, `retry_stale`, `pending`, `failed` |
+| `dirty_backlog` | keys still without a published product after the batch |
+| `max_source_age_seconds` | oldest-capture age at processing: max(processing time − `collected_at`) |
+| `max_processing_lag_seconds`, `mean_...` | Kafka publication time → product publication, over affected keys |
+| `offsets` | per topic/partition `first_offset`, `last_offset` |
+| `started_at`, `finished_at`, `duration_seconds`, `created_at` | timing |
 
-`streaming.processing` validates envelopes/identities, prepares source facts and
-preserves malformed records with raw bytes in `stream_rejections`.
+Source age and processing lag are independent: a stale source with a fresh processor shows high
+age and low lag; a stuck processor shows high lag. Backpressure: lower
+`--max-offsets-per-trigger` when `duration_seconds` approaches the trigger interval or lag grows;
+raise `--trigger-seconds` rather than overlapping batches. Archive lag is read from the archive
+query, not here; the archive and speed checkpoints are separate.
 
-Spark 3.5.8 uses `foreachBatch` and executor-partition MongoDB writes. Each
-partition owns a client. Only bounded offset summaries are collected to the
-driver after writes succeed. Defaults are a 30-second trigger and 10,000 offsets
-per trigger. Completed batch offsets are recorded in serving control state.
-
-Write/rejection-storage failures fail the batch. Spark retries using the durable
-checkpoint. Deterministic identities and guarded revisions prevent duplicate
-logical facts and stale updates. This is at-least-once execution, not a transaction
-spanning Kafka/MongoDB. Existing catalog writes still need versioned dependency
-handling for the target Lambda serving protocol.
-
-## Existing development commands
+### Cluster commands
 
 ```sh
-docker compose --profile pipeline up -d --build --wait
+# live speed layer (replaces the old job; STREAMING_CHECKPOINT_LOCATION points to v2,
+# leaving the v1 checkpoint in place)
+kubectl apply -k deploy/k3s
+kubectl -n urban-air logs deploy/spark-speed -f | grep '"event": "speed_batch"'
+
+# one experiment run, after its replay is published (pauses live spark-speed via run-job.sh)
+cd deploy/k3s/jobs/speed-experiment && sed -i 's/REPLACE-ME/<run-id>/' kustomization.yaml && cd -
+deploy/k3s/scripts/run-job.sh deploy/k3s/jobs/speed-experiment
+# or manually (after scaling deployment/spark-speed to 0):
+kubectl -n urban-air delete job/speed-experiment --ignore-not-found
+kubectl apply -k deploy/k3s/jobs/speed-experiment
+kubectl -n urban-air logs job/speed-experiment -f
+
+# rollback of the live job: scale spark-speed to 0, restore the old args
+# (streaming.spark, STREAMING_CHECKPOINT_LOCATION=.../checkpoints/speed/live/live/v1), scale to 1
+```
+
+Run the experiment Jobs one at a time and not during batch or training (see
+[deployment](deployment.md)); normal and noisy runs have independent state.
+
+## Local development commands
+
+```sh
+docker compose --profile pipeline up -d --build --wait   # Compose still runs streaming.spark
 docker compose logs -f crawler spark
 ```
 
-Set `.env` credentials first; see [collectors](collectors.md). Compose uses
-`local[2]`, Java 17 and a named checkpoint volume, not distributed executor pods.
-
-For host execution with Java 17 and installed dependencies:
+Set `.env` credentials first; see [collectors](collectors.md). Compose uses `local[2]`, Java 17
+and a named checkpoint volume, not distributed executor pods. For host execution with Java 17:
 
 ```sh
 .venv/bin/python -m pip install -e '.[collectors,streaming]'
 docker compose --profile kafka up -d --wait
-.venv/bin/python -m streaming.spark --checkpoint data/checkpoints/spark-mongo
+.venv/bin/python -m streaming.speed --scope live --checkpoint-root data \
+    --epoch air_quality_raw=local --epoch weather_raw=local \
+    --epoch air_quality_latest=local --epoch source_catalog=local
 ```
 
-Run the publisher separately. `--available-now` drains available input and exits.
-Starting offsets apply only to a new checkpoint; restart follows saved offsets.
-Do not run host/container writers concurrently against the same serving state or
-share a checkpoint across different queries.
+`--epoch` replaces the Kafka topic-ID lookup that the cluster uses. Run the publisher separately.
+`--available-now` drains the available input and exits. Starting offsets apply only to a new
+checkpoint; a restart follows the saved offsets. Do not run host/container writers concurrently
+against the same serving state, or share a checkpoint across different queries.
+`failOnDataLoss=true` exposes expired offsets; seven-day Kafka retention is not a durable archive.
+Existing live commands do not inject noise.
 
-`failOnDataLoss=true` exposes expired offsets. Seven-day Kafka retention is not a
-durable archive. Existing live commands do not inject noise.
+## Quality path (wrapper v1)
 
-## Implemented quality path
-
-`streaming.quality_spark` runs separately against `quality_replay_raw`, with an
-explicit run ID, isolated experiment database and checkpoint. It uses the shared
-PM2.5 rules and writes decisions, receipts and wrapper/conflict rejections.
-
-Same delivery ID/payload produces one decision; another Kafka publication adds
-receipts. Same ID/different bytes is a conflict. Malformed inner bytes produce a
-quarantine decision; invalid wrappers produce transport rejections. Other run IDs
-are skipped rather than mixed.
-
-The CLI's topic-prefix allowance is currently broader than exact dispatcher
-support. Keep the default topic until P1 changes validation/dispatch together.
-See [quality experiment runbook](data-quality.md#running-the-experiments) for runnable commands.
+`streaming.quality_spark` is the earlier experiment-only job. It still reads exactly
+`quality_replay_raw` and stores v1 decisions and receipts; `streaming.speed --scope experiment`
+does the same plus products and covers wrapper v2. Same delivery ID/payload produces one decision;
+another Kafka publication adds receipts; same ID with different bytes is a conflict; malformed
+inner bytes are a quarantine decision; invalid wrappers are rejections; other run IDs are skipped.
+See the [quality experiment runbook](data-quality.md#running-the-experiments).
 
 ## Archive query — P3
 
@@ -83,24 +204,6 @@ file/manifest publication, gap detection and checksum validation follow
 
 Catalog/mapping history must be retained with data so batch can reproduce the
 same eligibility and joins. Snapshot export references a committed cutoff.
-
-## Target speed processing — P4
-
-1. Dispatch supported source/experiment contracts with explicit isolation.
-2. Apply shared rules-v2 for PM2.5/weather.
-3. Persist decisions, source revisions/vintages and receipts idempotently.
-4. Register affected-key invalidations through a recoverable change journal.
-5. Resolve current revisions and recompute complete affected hourly keys.
-6. Publish only if dependency versions still match; persist explicit null results.
-7. Produce coverage/quality/freshness products from unique decisions/facts.
-
-Never increment counters per retry without an idempotency key. Rebuild counts from
-stored unique decisions or use a tested guarded contribution ledger. Normal/noisy
-runs have independent state even when their source event IDs match.
-
-Use Spark transformations, partition-local work and distributed joins/aggregates.
-Full-dataset `collect()` or conversion to local pandas is not the distributed
-implementation. Bounded run/cutoff metadata can be collected.
 
 ## Event time and late data
 
@@ -128,6 +231,9 @@ their latency reports must state the paused periods.
 ## Acceptance
 
 P4 requires local/Spark semantic parity, duplicate/order invariance, correction
-retraction, partial weather usability and safe recovery after partial writes.
+retraction, partial weather usability and safe recovery after partial writes. The tests are in
+`tests/test_speed_core.py` (engine vs `streaming.products.build_products`) and
+`tests/test_speed_spark.py` (Spark stages, crash and restart from a checkpoint); neither has been
+run on the cluster.
 P5 adds fixed-cutoff batch parity and read fencing. Fake-service unit tests alone
 do not satisfy real Kafka/Spark/HDFS recovery gates.
