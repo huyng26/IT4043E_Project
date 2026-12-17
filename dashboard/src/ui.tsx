@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Load } from "./api";
 import { stationLabel, stationPlace, stationSearchText } from "./format";
 import type { Meta, Station, Status } from "./types";
@@ -91,21 +91,10 @@ export function StationPicker({ stations, value, onChange }: {
 }) {
   const inputId = useId();
   const listId = useId();
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-
-  useEffect(() => {
-    const onPointerDown = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
-  }, []);
 
   const matches = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -127,27 +116,35 @@ export function StationPicker({ stations, value, onChange }: {
   const shown = useMemo(() => matches.slice(0, MAX_STATION_RESULTS), [matches]);
   const boundedIndex = shown.length ? Math.min(activeIndex, shown.length - 1) : -1;
 
-  const pick = (station: Station) => {
-    onChange(station.station_id);
+  const close = () => {
     setOpen(false);
     setQuery("");
   };
 
+  const pick = (station: Station) => {
+    onChange(station.station_id);
+    close();
+  };
+
   return (
-    <div className="field combobox" ref={wrapRef}>
+    <div className="field combobox" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) close();
+    }}>
       <label htmlFor={inputId}>Station</label>
       <div className="combobox-control">
         <input
           id={inputId}
+          ref={inputRef}
           type="text"
           role="combobox"
           aria-expanded={open}
           aria-autocomplete="list"
-          aria-controls={listId}
+          aria-controls={open && shown.length > 0 ? listId : undefined}
           aria-activedescendant={open && boundedIndex >= 0 ? `${listId}-${boundedIndex}` : undefined}
           placeholder="Search station, city, or nation…"
           value={open ? query : (value ? stationLabel(value) : "")}
           onFocus={() => {
+            if (open) return;
             setOpen(true);
             setQuery("");
             setActiveIndex(0);
@@ -175,11 +172,7 @@ export function StationPicker({ stations, value, onChange }: {
               event.preventDefault();
               pick(shown[boundedIndex]);
             } else if (event.key === "Escape") {
-              setOpen(false);
-              setQuery("");
-            } else if (event.key === "Tab") {
-              setOpen(false);
-              setQuery("");
+              close();
             }
           }}
         />
@@ -188,8 +181,8 @@ export function StationPicker({ stations, value, onChange }: {
             type="button"
             className="combobox-clear"
             aria-label="Clear search"
-            onMouseDown={(event) => {
-              event.preventDefault();
+            onClick={() => {
+              inputRef.current?.focus();
               setQuery("");
               setActiveIndex(0);
             }}

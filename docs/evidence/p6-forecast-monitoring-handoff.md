@@ -27,6 +27,12 @@ Implementation started from `main` at `1e8a32e`. Verification recorded on
 | Parse all Grafana PromQL expressions | 19 queries across 17 panels parsed |
 | Chromium with Vite preview and a seeded in-memory FastAPI app | 1,280 px and 375 px passed: prediction gaps, metrics, keyboard navigation, station without predictions, and no horizontal page overflow |
 
+The station-picker follow-up covers searches beyond the first 1,000 stations
+and clearing a query with the keyboard. TypeScript, the production build, and
+all 28 dashboard tests passed. The Python suite with the collector, API and
+deploy extras discovered 645 tests and skipped 35 optional-service or Spark
+checks. The station-picker checks used simulated API responses.
+
 ## Compatibility and remaining checks
 
 The existing forecast and model metrics API shapes and MongoDB schemas are

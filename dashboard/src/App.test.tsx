@@ -124,6 +124,23 @@ describe("monitoring", () => {
     expect((box as HTMLInputElement).value).toContain("Demo Riverside · Demo, Vietnam (VN)");
   });
 
+  it("clears a station search and returns focus using the keyboard", async () => {
+    const user = userEvent.setup();
+    open("monitoring");
+    const box = await screen.findByRole<HTMLInputElement>("combobox", { name: "Station" });
+    await user.type(box, "Riverside");
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    await user.tab();
+    expect(document.activeElement).toBe(clear);
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("");
+    expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(examples.stations.response.data.length);
+    await user.tab();
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(box.value).toContain("Demo Central");
+  });
+
   it("includes stations and nation counts from later catalog pages", async () => {
     const first = examples.stations.response;
     const station = first.data[0];

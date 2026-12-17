@@ -136,7 +136,9 @@ but must not feed those answers back to cleaning or feature jobs.
 ## Monitoring view
 
 The Monitoring and Forecast station pickers include every page of the selected
-data source's catalog when searching by station, city or nation.
+data source's catalog when searching by station, city or nation. To clear a
+search with the keyboard, tab to **Clear search** and press Enter. Focus returns
+to the search field and the selected station stays active.
 
 Show station selection/map, hourly PM2.5, coverage, source age, processing lag and
 quality warnings. Keep missing segments visible instead of connecting them into
