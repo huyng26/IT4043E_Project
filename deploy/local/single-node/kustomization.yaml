@@ -1,0 +1,54 @@
+# One-node rehearsal of the whole stack for a teammate with at least 16 GiB of RAM (a k3d or
+# kind cluster, or any single K3s node). NOT for Azure: it gives up replication and executor
+# spread. See deploy/local/README.md.
+#
+#   kubectl label node <the node> urban-air/node=a
+#   kubectl apply -k deploy/local/single-node
+#
+# Differences from the two-node deployment:
+#   - one DataNode, HDFS replication 1 (also in the Spark client settings)
+#   - one Spark executor on the same node as the driver
+#   - MongoDB is pinned to the same node (label a) and its volume too
+#   - smaller CPU/memory requests so everything schedules on one machine (limits unchanged,
+#     so a heavy job can still use the memory; close other applications)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k3s
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: hdfs-config
+    behavior: merge
+    files:
+      - hdfs-site.xml
+  - name: spark-config
+    behavior: merge
+    files:
+      - spark-defaults.conf=spark-cluster.conf
+  - name: spark-local-config
+    behavior: merge
+    files:
+      - spark-defaults.conf=spark-local.conf
+patches:
+  - target: {kind: StatefulSet, name: hdfs-datanode}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+  - target: {kind: StatefulSet, name: mongodb}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/nodeSelector/urban-air~1node, value: a}
+      - {op: replace, path: /spec/template/spec/containers/0/resources/requests/cpu, value: 250m}
+      - {op: replace, path: /spec/template/spec/containers/0/resources/requests/memory, value: 1Gi}
+  - target: {kind: PersistentVolume, name: urban-air-mongodb}
+    patch: |-
+      - {op: replace, path: /spec/nodeAffinity/required/nodeSelectorTerms/0/matchExpressions/0/values/0, value: a}
+  - target: {kind: StatefulSet, name: kafka}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/resources/requests/cpu, value: 250m}
+      - {op: replace, path: /spec/template/spec/containers/0/resources/requests/memory, value: 768Mi}
+  - target: {kind: Deployment, name: archiver}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/resources/requests/cpu, value: 300m}
+  - target: {kind: Job, name: init-hdfs}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: HDFS_MIN_DATANODES, value: "1"}}

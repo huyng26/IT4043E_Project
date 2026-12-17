@@ -1,16 +1,30 @@
 {
  "uid": "urban-air-overview",
- "title": "Urban air quality: cluster and pipeline",
+ "title": "1. Overview",
  "schemaVersion": 39,
- "version": 1,
- "editable": false,
+ "version": 3,
+ "editable": true,
  "refresh": "30s",
  "time": {
   "from": "now-3h",
   "to": "now"
  },
  "tags": [
-  "urban-air"
+  "urban-air",
+  "urban-air-tab"
+ ],
+ "links": [
+  {
+   "title": "System Tabs",
+   "type": "dashboards",
+   "tags": [
+    "urban-air-tab"
+   ],
+   "asDropdown": false,
+   "includeVars": false,
+   "keepTime": true,
+   "targetBlank": false
+  }
  ],
  "templating": {
   "list": []
@@ -21,8 +35,8 @@
  "panels": [
   {
    "id": 1,
-   "type": "timeseries",
-   "title": "Node CPU used",
+   "type": "gauge",
+   "title": "Node CPU",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -31,44 +45,190 @@
    "gridPos": {
     "x": 0,
     "y": 0,
-    "w": 12,
-    "h": 7
+    "w": 4,
+    "h": 4
    },
    "fieldConfig": {
     "defaults": {
      "unit": "percent",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
+     "min": 0,
+     "max": 100,
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 75
+       },
+       {
+        "color": "red",
+        "value": 90
+       }
+      ]
      }
     },
     "overrides": []
    },
    "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
     },
-    "tooltip": {
-     "mode": "multi"
-    }
+    "showThresholdLabels": false,
+    "showThresholdMarkers": true
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "100 * (1 - avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\"}[2m])))",
-     "legendFormat": "{{node}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
-     }
+     },
+     "expr": "avg(100 * (1 - avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\"}[2m]))))",
+     "legendFormat": "",
+     "refId": "A"
     }
    ]
   },
   {
    "id": 2,
-   "type": "timeseries",
-   "title": "Node memory used",
+   "type": "gauge",
+   "title": "Node Memory",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 75
+       },
+       {
+        "color": "red",
+        "value": 90
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showThresholdLabels": false,
+    "showThresholdMarkers": true
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "avg(100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "gauge",
+   "title": "/data Disk",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 60
+       },
+       {
+        "color": "red",
+        "value": 75
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showThresholdLabels": false,
+    "showThresholdMarkers": true
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "avg(100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/data\"} / node_filesystem_size_bytes{mountpoint=\"/data\"}))",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Pods Not Ready",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -77,228 +237,185 @@
    "gridPos": {
     "x": 12,
     "y": 0,
-    "w": 12,
-    "h": 7
+    "w": 4,
+    "h": 4
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "percent",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "mappings": []
     },
     "overrides": []
    },
    "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
     },
-    "tooltip": {
-     "mode": "multi"
-    }
+    "orientation": "auto",
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center"
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
-     "legendFormat": "{{node}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 3,
-   "type": "timeseries",
-   "title": "/data disk used (alert above 75 %)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 7,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "percent",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/data\"} / node_filesystem_size_bytes{mountpoint=\"/data\"})",
-     "legendFormat": "{{node}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 4,
-   "type": "timeseries",
-   "title": "Pod memory (working set)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 7,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "bytes",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"urban-air\", container!=\"\", container!=\"POD\"})",
-     "legendFormat": "{{pod}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
+     },
+     "expr": "sum(kube_pod_status_ready{namespace=\"urban-air\", condition=\"false\"}) or vector(0)",
+     "legendFormat": "",
+     "refId": "A"
     }
    ]
   },
   {
    "id": 5,
-   "type": "timeseries",
-   "title": "Pod CPU",
-   "description": "CPU cores used",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 14,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"urban-air\", container!=\"\", container!=\"POD\"}[2m]))",
-     "legendFormat": "{{pod}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 6,
-   "type": "timeseries",
-   "title": "Pod restarts",
+   "type": "stat",
+   "title": "HDFS Live DataNodes",
    "description": "",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 12,
-    "y": 14,
-    "w": 12,
-    "h": 7
+    "x": 16,
+    "y": 0,
+    "w": 4,
+    "h": 4
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     },
+     "mappings": []
     },
     "overrides": []
    },
    "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
     },
-    "tooltip": {
-     "mode": "multi"
-    }
+    "orientation": "auto",
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center"
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "sum by (pod) (kube_pod_container_status_restarts_total{namespace=\"urban-air\"})",
-     "legendFormat": "{{pod}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
-     }
+     },
+     "expr": "urban_air_hdfs_datanodes{state=\"live\"}",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Archive Lag",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 5000
+       },
+       {
+        "color": "red",
+        "value": 50000
+       }
+      ]
+     },
+     "mappings": []
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "orientation": "auto",
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "clamp_min(sum(kafka_topic_partition_current_offset) - sum(urban_air_archive_next_offset), 0)",
+     "legendFormat": "",
+     "refId": "A"
     }
    ]
   },
   {
    "id": 7,
    "type": "timeseries",
-   "title": "Pods not ready",
+   "title": "Node CPU & Memory (%)",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -306,45 +423,60 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 21,
+    "y": 4,
     "w": 12,
     "h": 7
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short",
+     "unit": "percent",
      "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
+      "lineWidth": 2,
+      "fillOpacity": 10
+     },
+     "min": 0,
+     "max": 100
     },
     "overrides": []
    },
    "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
     "legend": {
      "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
     }
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "sum(kube_pod_status_ready{namespace=\"urban-air\", condition=\"false\"})",
-     "legendFormat": "not ready",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
-     }
+     },
+     "expr": "100 * (1 - avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\"}[2m])))",
+     "legendFormat": "{{node}} CPU %",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
+     "legendFormat": "{{node}} Memory %",
+     "refId": "B"
     }
    ]
   },
   {
    "id": 8,
    "type": "timeseries",
-   "title": "Kafka: records in per topic (per second)",
+   "title": "Disk Usage (/data & /)",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -352,7 +484,272 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 21,
+    "y": 4,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "thresholdsStyle": {
+       "mode": "line"
+      }
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 75
+       }
+      ]
+     },
+     "min": 0,
+     "max": 100
+    },
+    "overrides": []
+   },
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/data\"} / node_filesystem_size_bytes{mountpoint=\"/data\"})",
+     "legendFormat": "{{node}} /data",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})",
+     "legendFormat": "{{node}} /",
+     "refId": "B"
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "Serving readiness",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "spanNulls": false
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "kube_deployment_status_replicas_ready{job=\"kube-state-metrics\",namespace=\"urban-air\",deployment=~\"api|dashboard\"}",
+     "legendFormat": "{{deployment}} ready",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "kube_deployment_spec_replicas{job=\"kube-state-metrics\",namespace=\"urban-air\",deployment=~\"api|dashboard\"}",
+     "legendFormat": "{{deployment}} desired",
+     "refId": "B"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "Pod Restarts",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 11,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (pod) (kube_pod_container_status_restarts_total{namespace=\"urban-air\"})",
+     "legendFormat": "{{pod}}",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "type": "timeseries",
+   "title": "Pipeline Lag (Archive & Speed)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 18,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "thresholdsStyle": {
+       "mode": "line"
+      }
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 50000
+       }
+      ]
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "clamp_min(sum(kafka_topic_partition_current_offset) - sum(urban_air_archive_next_offset), 0)",
+     "legendFormat": "archive lag (records)",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "clamp_min(sum(kafka_topic_partition_current_offset) - sum(urban_air_speed_next_offset), 0)",
+     "legendFormat": "speed lag (records)",
+     "refId": "B"
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "type": "timeseries",
+   "title": "Kafka Ingest Rate (rec/s)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 18,
     "w": 12,
     "h": 7
    },
@@ -360,276 +757,93 @@
     "defaults": {
      "unit": "ops",
      "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
+      "lineWidth": 2,
+      "fillOpacity": 10
+     },
+     "min": 0
     },
     "overrides": []
    },
    "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
     "legend": {
      "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
     }
    },
    "targets": [
     {
-     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
      "expr": "sum by (topic) (rate(kafka_topic_partition_current_offset[5m]))",
      "legendFormat": "{{topic}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 9,
-   "type": "timeseries",
-   "title": "Raw archive lag (records)",
-   "description": "Kafka log end minus the next offset the archiver needs. The archiver must never fall behind retention.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 28,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "sum by (topic) (kafka_topic_partition_current_offset) - sum by (topic) (urban_air_archive_next_offset)",
-     "legendFormat": "{{topic}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 10,
-   "type": "timeseries",
-   "title": "Speed job lag (records)",
-   "description": "Kafka log end minus the next offset of the newest committed speed micro-batch.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 28,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "sum by (topic) (kafka_topic_partition_current_offset) - sum by (topic) (urban_air_speed_next_offset)",
-     "legendFormat": "{{topic}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 11,
-   "type": "timeseries",
-   "title": "Dirty keys and speed_batches age",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 35,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "urban_air_dirty_keys",
-     "legendFormat": "dirty keys",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    },
-    {
-     "refId": "B",
-     "expr": "time() - urban_air_speed_batches_latest_timestamp_seconds",
-     "legendFormat": "age of newest speed_batches (s)",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 12,
-   "type": "timeseries",
-   "title": "MongoDB documents (selected)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 35,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "sum by (collection) (urban_air_mongo_documents{database=\"urban_air_quality\"})",
-     "legendFormat": "{{collection}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
+     "refId": "A"
     }
    ]
   },
   {
    "id": 13,
    "type": "timeseries",
-   "title": "Spark executors: active tasks",
-   "description": "From the driver's /metrics/executors/prometheus (spark.ui.prometheus.enabled).",
+   "title": "Spark Active Tasks",
+   "description": "",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
     "x": 0,
-    "y": 42,
+    "y": 25,
     "w": 12,
     "h": 7
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short",
+     "unit": "none",
      "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
+      "lineWidth": 2,
+      "fillOpacity": 10
+     },
+     "min": 0
     },
     "overrides": []
    },
    "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
     "legend": {
      "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
     }
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "metrics_executor_activeTasks",
-     "legendFormat": "{{app}} executor {{executor_id}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
-     }
+     },
+     "expr": "metrics_executor_activeTasks",
+     "legendFormat": "{{app}} executor {{executor_id}}",
+     "refId": "A"
     }
    ]
   },
   {
    "id": 14,
    "type": "timeseries",
-   "title": "Spark executors: memory used",
+   "title": "Dirty Keys",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -637,205 +851,59 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 42,
+    "y": 25,
     "w": 12,
     "h": 7
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "bytes",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "metrics_executor_memoryUsed_bytes",
-     "legendFormat": "{{app}} executor {{executor_id}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 15,
-   "type": "timeseries",
-   "title": "Spark GC time (seconds per second)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 49,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "rate(metrics_executor_totalGCTime_seconds_total[2m])",
-     "legendFormat": "{{app}} executor {{executor_id}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 16,
-   "type": "timeseries",
-   "title": "Exporter sources up",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 49,
-    "w": 12,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "custom": {
-      "lineWidth": 1,
-      "fillOpacity": 8
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
-    }
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "expr": "urban_air_exporter_source_up",
-     "legendFormat": "{{source}}",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
-    }
-   ]
-  },
-  {
-   "id": 17,
-   "type": "timeseries",
-   "title": "Serving readiness",
-   "description": "Ready versus desired replicas for the API and dashboard Deployments. Zero ready replicas means the Deployment is reporting that none are ready. Missing samples mean Prometheus has no Deployment data for that time.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 56,
-    "w": 24,
-    "h": 7
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "decimals": 0,
-     "min": 0,
-     "noValue": "No data",
+     "unit": "none",
      "custom": {
       "lineWidth": 2,
-      "lineInterpolation": "stepAfter",
-      "spanNulls": false
-     }
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byFrameRefID",
-       "options": "B"
-      },
-      "properties": [
+      "fillOpacity": 10,
+      "thresholdsStyle": {
+       "mode": "line"
+      }
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
        {
-        "id": "custom.lineStyle",
-        "value": {
-         "fill": "dash",
-         "dash": [6, 4]
-        }
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1000
        }
       ]
-     }
-    ]
+     },
+     "min": 0
+    },
+    "overrides": []
    },
    "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
     "legend": {
      "displayMode": "list",
-     "placement": "bottom"
-    },
-    "tooltip": {
-     "mode": "multi"
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull"
+     ]
     }
    },
    "targets": [
     {
-     "refId": "A",
-     "expr": "kube_deployment_status_replicas_ready{job=\"kube-state-metrics\",namespace=\"urban-air\",deployment=~\"api|dashboard\"}",
-     "legendFormat": "{{deployment}} ready",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
-     }
-    },
-    {
-     "refId": "B",
-     "expr": "kube_deployment_spec_replicas{job=\"kube-state-metrics\",namespace=\"urban-air\",deployment=~\"api|dashboard\"}",
-     "legendFormat": "{{deployment}} desired",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     }
+     },
+     "expr": "urban_air_dirty_keys",
+     "legendFormat": "dirty keys",
+     "refId": "A"
     }
    ]
   }
