@@ -1,0 +1,23 @@
+# Synthetic benchmark workload -> $ARCHIVE_ROOT/bench/$WORKLOAD/ (labeled dataset=benchmark).
+# Pause spark-speed first (docs/evaluation.md#performance-protocol):
+#   deploy/k3s/scripts/run-job.sh bench/generate --pause-speed
+# Or manually:
+#   kubectl -n urban-air delete job bench-generate --ignore-not-found
+#   kubectl apply -k deploy/k3s/jobs/bench/generate
+# Refuses to overwrite an existing workload; delete bench/$WORKLOAD on HDFS deliberately first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: bench-generate-params
+    literals:
+      - WORKLOAD=100k # 100k, 1m, then optionally 5m (after a capacity review)
+      - RECORDS=100000
+      - STATIONS=200
+      - SEED=42
+      - DUPLICATE_RATE=0.02
+      - CORRECTION_RATE=0.01
