@@ -690,10 +690,11 @@ def publish_replay(
     overwritten); a failed call still writes its log before raising.
 
     The topic is created by ``kafka-init`` (compose), not here; only
-    ``quality_replay*`` topics are accepted so live topics cannot be targeted.
+    ``quality_replay_raw`` is accepted so live topics cannot be targeted.
     """
-    if not isinstance(topic, str) or not topic.startswith(REPLAY_TOPIC):
-        raise ValueError(f"replay wrappers may only be published to {REPLAY_TOPIC}* topics")
+    # Wrapper v1 has exactly one topic: the dispatcher matches it exactly (P4.1).
+    if topic != REPLAY_TOPIC:
+        raise ValueError(f"wrapper v1 replays may only be published to {REPLAY_TOPIC}")
     if type(max_attempts) is not int or max_attempts < 1:
         raise ValueError("max_attempts must be a positive integer")
     run_path = Path(run_path)
