@@ -1,0 +1,6 @@
+# Standalone model training (P7.2/P7.3). Apply deploy/k3s/jobs/ml/params first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
