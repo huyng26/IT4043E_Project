@@ -74,6 +74,9 @@ provision resources or spend credit.
 
 ## Repository map
 
+
+
+
 | Path | Responsibility |
 | --- | --- |
 | `collectors/` | Source adapters, polling, jobs, captured responses, outbox |
