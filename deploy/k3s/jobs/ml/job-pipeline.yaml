@@ -1,0 +1,120 @@
+# Sequential P7 pipeline: builds features, trains/evaluates GBT vs persistence, then
+# publishes 1-24 h predictions. Each stage runs in its own container and calls spark.stop()
+# before the next starts, so stages never race and never exceed the 2-executor budget.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ml-pipeline
+spec:
+  backoffLimit: 0 # inspect failed stage logs without silently retrying
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ml-pipeline
+    spec:
+      restartPolicy: Never
+      serviceAccountName: spark-driver
+      enableServiceLinks: false
+      initContainers:
+        - name: ml-features
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args:
+            - driver
+            - ml.features
+            - --products=$(ARCHIVE_ROOT)/batch/$(DATASET)/$(RUN_ID)/$(RULE_VERSION)/$(GENERATION)
+            - --targets-products=$(TARGETS_PRODUCTS)
+            - --mapping-file=$(MAPPING_FILE)
+            - --catalog-file=$(CATALOG_FILE)
+            - --weather-model=$(WEATHER_MODEL)
+            - --output=$(FEATURES_ROOT)/$(FEATURE_VERSION)
+            - --origins=$(ORIGINS)
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
+            - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - configMapRef: {name: ml-params}
+          resources:
+            requests: {cpu: 300m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /etc/spark-k8s}
+        - name: ml-train
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args:
+            - driver
+            - ml.train
+            - --features=$(FEATURES_ROOT)/$(FEATURE_VERSION)
+            - --models=$(MODELS_ROOT)
+            - --model-id=$(MODEL_ID)
+            - --validation-start=$(VALIDATION_START)
+            - --test-start=$(TEST_START)
+            - --gap-hours=$(GAP_HOURS)
+            - --max-iter=$(MAX_ITER)
+            - --database=$(DATABASE)
+            - --scope=$(DATASET)
+            - --run-id=$(RUN_ID)
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
+            - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - configMapRef: {name: ml-params}
+            - secretRef: {name: mongo-app}
+          resources:
+            requests: {cpu: 300m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /etc/spark-k8s}
+      containers:
+        - name: ml-predict
+          image: urban-air-quality-spark-k8s:local
+          imagePullPolicy: Never
+          args:
+            - driver
+            - ml.predict
+            - --products=$(ARCHIVE_ROOT)/batch/$(DATASET)/$(RUN_ID)/$(RULE_VERSION)/$(GENERATION)
+            - --mapping-file=$(MAPPING_FILE)
+            - --catalog-file=$(CATALOG_FILE)
+            - --weather-model=$(WEATHER_MODEL)
+            - --model-path=$(MODELS_ROOT)/$(MODEL_ID)
+            - --origin=$(ORIGIN)
+            - --database=$(DATABASE)
+            - --scope=$(DATASET)
+            - --run-id=$(RUN_ID)
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
+            - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
+          envFrom:
+            - configMapRef: {name: app-config}
+            - configMapRef: {name: ml-params}
+            - secretRef: {name: mongo-app}
+          resources:
+            requests: {cpu: 300m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: config, mountPath: /etc/spark-k8s}
+      volumes:
+        - name: config
+          configMap:
+            name: spark-config
