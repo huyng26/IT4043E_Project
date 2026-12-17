@@ -1,0 +1,31 @@
+# On-demand diagnostic Spark coursework demonstrations (P4.6).
+# Pause the speed job first if cluster headroom is tight, delete any previous Job,
+# edit spark-demos-params below (or run via deploy/k3s/scripts/run-job.sh), then apply:
+#
+#   kubectl -n urban-air delete job spark-demos --ignore-not-found
+#   kubectl apply -k deploy/k3s/jobs/spark-demos
+#   kubectl -n urban-air wait --for=condition=complete job/spark-demos --timeout=15m
+#
+# Examples for DEMO / SOURCE / MAX_SECONDS:
+#   Streaming demos (Kafka topics; MAX_SECONDS=0 drains with availableNow):
+#     DEMO=output-modes   SOURCE=air_quality_raw,weather_raw   MAX_SECONDS=60
+#     DEMO=watermark      SOURCE=air_quality_raw               MAX_SECONDS=60
+#     DEMO=stateful       SOURCE=air_quality_raw               MAX_SECONDS=60
+#   Batch demos (product Parquet on HDFS; MAX_SECONDS is accepted and ignored):
+#     DEMO=udfs           SOURCE=hdfs://hdfs-namenode:8020/urban-air/batch/live/live/rules-v2/<GEN>/pm25_hourly   MAX_SECONDS=0
+#     DEMO=custom-agg     SOURCE=hdfs://hdfs-namenode:8020/urban-air/batch/live/live/rules-v2/<GEN>/pm25_hourly   MAX_SECONDS=0
+#     DEMO=advanced-agg   SOURCE=hdfs://hdfs-namenode:8020/urban-air/batch/live/live/rules-v2/<GEN>/pm25_hourly   MAX_SECONDS=0
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: spark-demos-params
+    literals:
+      - DEMO=output-modes
+      - SOURCE=air_quality_raw,weather_raw
+      - OUTPUT_ROOT=hdfs://hdfs-namenode:8020/urban-air/diagnostics
+      - MAX_SECONDS=60
