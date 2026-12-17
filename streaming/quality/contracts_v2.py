@@ -23,6 +23,7 @@ from streaming.quality.contracts import (
     EXPERIMENT_DATASET_KIND,
     QUARANTINE_REASONS,
     REPAIR_ACTIONS,
+    REPLAY_TOPIC,
     sha256_hex,
 )
 
@@ -33,6 +34,11 @@ MODES = ("normal", "noisy")
 # Exact allowlist: a prefix match would let an unrelated topic through.
 MODE_TOPICS = {"normal": "quality_replay_normal", "noisy": "quality_replay_noisy"}
 PAIRED_TOPICS = tuple(MODE_TOPICS.values())
+# The one allowlist of experiment topics. The wrapper v1 publisher, both dispatchers,
+# the Spark jobs' arguments and kafka-init (deploy/k3s/config/create-topics.sh) all
+# use exactly these names; no prefix matching anywhere (P4.1).
+EXPERIMENT_TOPICS = (REPLAY_TOPIC, *PAIRED_TOPICS)
+TOPIC_WRAPPER_VERSIONS = {REPLAY_TOPIC: 1, **{topic: 2 for topic in PAIRED_TOPICS}}
 
 DOMAIN_TOPICS = {"pm25": "air_quality_raw", "weather": "weather_raw"}
 TOPIC_DOMAINS = {topic: domain for domain, topic in DOMAIN_TOPICS.items()}
@@ -373,3 +379,16 @@ def validate_decision_v2(decision: object) -> dict[str, object]:
         if not _is_sha256(identity[field]):
             raise ValueError(f"identity.{field} must be a SHA-256 digest")
     return decision
+
+
+def check_experiment_topics(topics: Sequence[str]) -> tuple[str, ...]:
+    """Return ``topics`` if every one is an exact member of ``EXPERIMENT_TOPICS``."""
+    if isinstance(topics, str) or not topics:
+        raise ValueError("a nonempty list of experiment topics is required")
+    unknown = [topic for topic in topics if topic not in EXPERIMENT_TOPICS]
+    if unknown:
+        raise ValueError(
+            f"not experiment topics: {', '.join(map(repr, unknown))}; "
+            f"allowed: {', '.join(EXPERIMENT_TOPICS)}"
+        )
+    return tuple(dict.fromkeys(topics))

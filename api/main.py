@@ -27,8 +27,6 @@ log = logging.getLogger("api")
 MAX_WINDOW = timedelta(days=90)
 HOUR = timedelta(hours=1)
 NO_LAG = "serving rows do not record a processing time"
-NO_FORECAST = ("No forecast model is available yet: forecasting (phase P7) needs enough real "
-               "hourly history and a validated model.")
 
 Identifier = Annotated[str, Path(min_length=1, max_length=128)]
 Limit = Annotated[int, Query(ge=1, le=1000)]
@@ -311,18 +309,25 @@ def create_app(repository: ProductRepository | None = None, reports: Any = None,
             raise Conflict("the comparison used another rule version", code="rule_version_mismatch")
         return {"meta": meta(None, rule_version=report["rule_version"]), "data": report}
 
-    # --- Forecasts: no producer before P7 ---------------------------------
+    # --- Forecasts (P7) -----------------------------------------------------
 
     @app.get("/api/v1/forecasts", response_model=s.ForecastsResponse, responses=ERRORS)
     def forecasts(context: ScopeParam, station_id: Annotated[str, Query(min_length=1, max_length=128)],
                   origin: AwareDatetime | None = None,
                   horizon: Annotated[int | None, Query(ge=1, le=24)] = None, model: Text = None):
         repo.station(**context.arguments(), station_id=station_id)
-        return {"meta": meta(context, "unavailable", reason=NO_FORECAST), "data": []}
+        result = repo.forecasts(**context.arguments(), station_id=station_id,
+                                origin=None if origin is None else _utc(origin, "origin"),
+                                horizon=horizon, model=model)
+        return {"meta": meta(context, result["status"], reason=result.get("reason")),
+                "data": result["rows"]}
 
     @app.get("/api/v1/models/{model_id}/metrics", response_model=s.ModelMetricsResponse, responses=ERRORS)
     def model_metrics(model_id: Identifier):
-        return {"meta": meta(None, "unavailable", reason=NO_FORECAST), "data": None}
+        # The held-out test split; validation numbers stay in the model card.
+        result = repo.model_metrics(model_id=model_id, split="test")
+        return {"meta": meta(None, result["status"], reason=result.get("reason")),
+                "data": result["data"]}
 
     # --- Demo walkthrough: these routes exist only in demo mode -----------
 

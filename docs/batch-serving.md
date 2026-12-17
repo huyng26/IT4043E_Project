@@ -1,8 +1,9 @@
 # Batch rebuild and serving consistency
 
 **Status: P5 code implemented and tested on synthetic input; not yet run on real
-archive data, HDFS or Kubernetes.** The raw archive is P3, and the live speed job that
-feeds the speed side of the resolver is P4 (not implemented). This protocol is required
+archive data, HDFS or Kubernetes.** The raw archive is P3, and the speed job that feeds the
+speed side of the resolver is P4 (`streaming.speed`, code and tests written, pending VM
+execution; see [streaming](streaming.md#speed-layer--p4)). This protocol is required
 for a real Lambda Architecture; an offline script plus a streaming script is not enough.
 [P5 implementation](#p5-implementation) says what the code does and where it is simpler
 than, or different from, the general protocol below.
@@ -185,7 +186,9 @@ python -m streaming.quality_batch --archive-root <root> --cutoff-file cutoff.jso
     [--window-start <ISO hour> --window-end <ISO hour>] [--no-activate] [--explain-path plans.txt]
 ```
 
-`--archive-root` and `--output-path` may be local or `hdfs://`; the cutoff, catalog and
+`--archive-root` and `--output-path` may be local or `hdfs://`. `--output-path` is a base root:
+the job appends `<scope>/<run>/<rule>/<generation>`, and a path that already ends with those four
+parts is used as given (the K3s Job passes the complete form); the cutoff, catalog and
 mapping files are local to the driver. The master comes from `--master`, else
 `SPARK_MASTER`, else spark-submit/spark-defaults. Exit 0: active (or built, with
 `--no-activate`). Exit 3: validated, but another generation became active first; rerun
@@ -234,7 +237,8 @@ that covers less input than the active one.
 
 Rollback is allowed when the target covers the active generation's cutoff, or when the
 speed frontier covers it (every later change then has a dependency record, so the resolver
-hides the target's outdated rows). **Until P4 runs, only the first case applies.**
+hides the target's outdated rows). **The second case needs `streaming.speed` to have run from the
+earliest archived offset.**
 
 Each rule version has its own pointer. The first activation of a scope/run promotes its
 rule; switching afterwards is explicit:
@@ -274,9 +278,9 @@ generation, no rows); `unavailable` (no active generation); `failed` (the newest
 failed and none is active); `stale` (outdated cursor, or a summary older than the speed
 frontier).
 
-### What P4 must do, and live serving until then
+### What P4 does, and live serving before it runs
 
-For each input: `register_change` for every affected key **before** writing facts; write
+`streaming.speed` (`streaming/speed_core.py`) follows this for each decided record: `register_change` for every affected key **before** writing facts; write
 facts; `mark_applied`; then `begin_recompute` (None while something is pending), read the
 key's full current facts, build the product with `streaming.products`, `publish_speed`
 (False: recompute). Call `advance_frontier` only after a *whole* micro-batch, from the
@@ -284,11 +288,15 @@ driver. It needs a run from the earliest archived offset, because the frontier c
 complete prefix. Catalog or mapping changes call `register_context_change`. `dirty_keys`
 lists the work left after a crash.
 
-Nothing calls these functions yet. **Until P4 exists, serving is batch-only:** `ready`
-means "as of the active generation's cutoff". A correction arriving later is invisible
-until the next batch, since no one registers it, so the 40 → null guarantee holds across
-batches but not between a live event and the next batch. Present `generation_id` and
-`cutoff_id` as the data's age.
+`streaming.speed` calls these functions: each micro-batch registers, writes facts, marks applied,
+recomputes the affected keys plus up to `--dirty-limit` dirty keys, publishes, then advances the
+frontier from the driver. A PM2.5 change also registers the station's *later* hours that already
+have a dependency record, because their spike/flatline warnings read earlier hours. Facts live in
+`speed_facts` (insert-only, one row per decision) and products are always recomputed from all
+stored facts of the key, never incrementally. **Before the speed job has run on a scope,
+serving is batch-only:** `ready` means "as of the active generation's cutoff"; a correction
+arriving later is invisible until the next batch. Present `generation_id` and `cutoff_id` as the
+data's age.
 
 ### Tests
 
@@ -324,7 +332,9 @@ docker rm -fv p5test-mongo; docker network rm p5test
 | New rule version | `test_new_rule_version_is_separate_until_promoted`, Spark `test_rule_comparison_...` |
 | Same records twice | `test_order_and_duplicates_do_not_matter`, `test_same_content_published_twice_...` |
 
-The speed-side cases call the writer functions directly; they do not run a speed job.
+The speed-side cases above call the writer functions directly. `tests/test_speed_core.py` and
+`tests/test_speed_spark.py` run the speed job's engine and its Spark stages against them (fakes
+only; no real MongoDB, Kafka or cluster run yet).
 
 ## Retention and recovery
 

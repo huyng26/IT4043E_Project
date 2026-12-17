@@ -1,0 +1,19 @@
+# Test image for CI and teammates: everything a Spark/ML/graph/API unit test needs, without
+# a cluster. The cluster image (urban-air-quality-spark-k8s:local) contains the same libraries.
+#
+#   docker build -f Dockerfile.spark -t urban-air-quality-spark:local .
+#   docker build -f deploy/docker/Dockerfile.spark-test -t urban-air-quality-spark-test:local deploy/docker
+#   docker run --rm --memory 1800m -v "$PWD":/src:ro -w /src -e PYTHONPATH=/src:/src/tests \
+#     -e URBAN_AIR_SPARK_TESTS=1 urban-air-quality-spark-test:local python -m unittest discover -s tests
+#
+# Spark 3.5.8, Java 17, Python 3.11, numpy 1.26.4, pandas 2.2.3, pyarrow 17.0.0, PyYAML,
+# FastAPI + httpx for the API tests, and the GraphFrames jar both on PYTHONPATH and in the
+# ivy cache path that the existing test helpers use.
+FROM urban-air-quality-spark:local
+USER root
+RUN pip install "numpy==1.26.4" "pandas==2.2.3" "pyarrow==17.0.0" "pyyaml>=6,<7" "httpx>=0.27,<1" "fastapi>=0.115,<1" "uvicorn>=0.30,<1"
+USER streaming
+# Resolve GraphFrames through Ivy as well, so /home/streaming/.ivy2/jars holds the same jar that
+# `spark.jars.packages=graphframes:graphframes:0.8.3-spark3.5-s_2.12` finds in a notebook.
+RUN python -c "from pyspark.sql import SparkSession; s=SparkSession.builder.master('local[1]').config('spark.jars.packages','graphframes:graphframes:0.8.3-spark3.5-s_2.12').config('spark.jars.repositories','https://repos.spark-packages.org').getOrCreate(); s.stop()" \
+    && ls /home/streaming/.ivy2/jars

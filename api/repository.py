@@ -18,6 +18,11 @@ from api.quality import matches, sanitize_decision
 # Longest run of decisions examined for one page of filtered examples.
 MAX_SCAN = 5000
 TOPIC_DOMAINS = {"air_quality_raw": "pm25", "weather_raw": "weather"}
+NO_FORECAST = ("No forecast model is available yet: forecasting (phase P7) needs enough real "
+               "hourly history and a validated model.")
+NO_PREDICTIONS = "No predictions have been written for this station and model yet."
+# Prediction quality status -> response status ("degraded" input means older or thinner data).
+FORECAST_STATUS = {"ok": "ready", "degraded": "stale", "unavailable": "unavailable"}
 
 
 class ProductRepository(Protocol):
@@ -42,6 +47,39 @@ class ProductRepository(Protocol):
     def quality_records(self, *, scope: str, run_id: str | None, domain: str | None,
                         kind: str | None, reason: str | None, rule_version: str | None,
                         limit: int, after: str | None) -> dict[str, Any]: ...
+    def forecasts(self, *, scope: str, run_id: str | None, station_id: str,
+                  origin: datetime | None, horizon: int | None, model: str | None
+                  ) -> dict[str, Any]: ...
+    def model_metrics(self, *, model_id: str, split: str) -> dict[str, Any]: ...
+
+
+def forecast_view(document: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "station_id": document["station_id"], "origin": document["origin"],
+        "horizon_hours": document["horizon_hours"], "valid_time": document["valid_time"],
+        "prediction_ug_m3": document["prediction_ug_m3"], "model_id": document["model_id"],
+        "input_cutoff": document.get("input_cutoff"),
+        "status": FORECAST_STATUS[document["quality_status"]],
+    }
+
+
+def serving_note(model: Mapping[str, Any]) -> str | None:
+    """What a reader must know about the model behind a forecast or metrics page."""
+    notes = []
+    if model.get("synthetic"):
+        notes.append("SYNTHETIC model: not a result")
+    if model.get("serving_policy") == "persistence":
+        notes.append("serving the persistence baseline: the learned model was not promoted")
+    return "; ".join(notes) or None
+
+
+def metrics_result(model: Mapping[str, Any], model_id: str, split: str) -> dict[str, Any]:
+    horizons = (model.get("metrics") or {}).get(split)
+    if horizons is None:
+        return {"status": "unavailable", "data": None,
+                "reason": f"model {model_id} has no {split} metrics"}
+    return {"status": "ready", "reason": serving_note(model),
+            "data": {"model_id": model_id, "split": split, "horizons": horizons}}
 
 
 def station_view(document: Mapping[str, Any], weather_location: str | None) -> dict[str, Any]:
@@ -225,6 +263,46 @@ class MongoRepository:
 
     def quality_summary(self, **arguments):
         return self._resolve("quality_summary", arguments)
+
+    # --- Forecasts --------------------------------------------------------
+
+    def forecasts(self, *, scope, run_id, station_id, origin, horizon, model):
+        """Predictions of the served model (or the named one) for the newest origin."""
+        from database import forecasts as store
+
+        database, run = self._db(scope), run_id or "live"
+
+        def read():
+            served = None if model else store.served_model(database, scope, run)
+            if model is None and served is None:
+                return {"status": "unavailable", "reason": NO_FORECAST, "rows": []}
+            label = model or store.served_label(served["model_id"], served["serving_policy"])
+            when = origin or store.latest_origin(database, scope, run, station_id, label)
+            documents = [] if when is None else store.read_predictions(
+                database, scope, run, station_id, label, when, horizon)
+            if not documents:
+                return {"status": "unavailable", "reason": NO_PREDICTIONS, "rows": []}
+            note = serving_note(served or store.find_model(database, label) or {})
+            return {"status": "ready", "reason": note,
+                    "rows": [forecast_view(d) for d in documents]}
+
+        return self._guard(read)
+
+    def model_metrics(self, *, model_id, split):
+        from database import forecasts as store
+
+        def read():
+            known = False
+            for database in self._databases.values():
+                known = known or database[store.MODELS].find_one({}) is not None
+                found = store.find_model(database, model_id)
+                if found is not None:
+                    return metrics_result(found, store.trained_id(model_id), split)
+            if known:
+                raise NotFound("unknown model", code="unknown_model")
+            return {"status": "unavailable", "reason": NO_FORECAST, "data": None}
+
+        return self._guard(read)
 
     # --- Quality examples -------------------------------------------------
 

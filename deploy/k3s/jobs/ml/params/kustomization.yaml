@@ -1,0 +1,36 @@
+# Shared parameters for the P7 ML Jobs (ml-pipeline, ml-features, ml-train, ml-predict,
+# and ml-predict-hourly). Edit these values, then either:
+#   - Run the full sequential pipeline (features -> train -> predict):
+#       deploy/k3s/scripts/run-job.sh ml --pause-speed
+#   - Or apply this ConfigMap once and run individual stage Jobs:
+#       kubectl apply -k deploy/k3s/jobs/ml/params
+#       deploy/k3s/scripts/run-job.sh ml/features --pause-speed
+#       deploy/k3s/scripts/run-job.sh ml/train --pause-speed
+#       deploy/k3s/scripts/run-job.sh ml/predict --pause-speed
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: ml-params
+    literals:
+      - DATASET=live
+      - RUN_ID=live
+      - RULE_VERSION=rules-v2
+      - GENERATION=REPLACE-ME
+      - DATABASE=urban_air_quality
+      - FEATURE_VERSION=fv-v1
+      - MODEL_ID=gbt-v1
+      - FEATURES_ROOT=hdfs://hdfs-namenode:8020/urban-air/features
+      - MODELS_ROOT=hdfs://hdfs-namenode:8020/urban-air/models
+      - MAPPING_FILE=hdfs://hdfs-namenode:8020/urban-air/context/station-weather.json
+      - CATALOG_FILE=
+      - WEATHER_MODEL=
+      - TARGETS_PRODUCTS=
+      - ORIGINS=2026-03-01T00:00Z/2026-03-31T00:00Z
+      - VALIDATION_START=
+      - TEST_START=
+      - GAP_HOURS=24
+      - MAX_ITER=40
+      - ORIGIN=latest

@@ -17,7 +17,7 @@ from proposed extensions. P1/P2 must implement and test the extensions before us
 | Injector | injector-v1, injector-v2 | injector-v3-multisource implemented (`streaming/quality_paired.py`); v1/v2 unchanged |
 | Warnings | — | warnings-v1 (`streaming/quality/warnings.py`), advisory only |
 | Frozen snapshot | Existing PM2.5 envelope JSONL | Explicit multisource snapshot format v1 |
-| Product/API | Not implemented | Initial versioned contracts in P4–P6 |
+| Product/API | Product schema v1 (P5); speed schema v1 (P4) | Initial versioned contracts in P4–P6 |
 
 Changing one version does not automatically change the others. Pin every relevant
 version in run/generation manifests.
@@ -409,12 +409,29 @@ database of the other scope is refused. Serving v2 and quality v1 are unchanged.
 | `key_dependencies` | Scope + run + key | `input_version`, `pending`, `dirty`, highest offset per topic/epoch/partition, context versions, and the embedded speed product per rule version |
 | `speed_frontiers` | `scope\|run` | Applied offset prefix per topic/epoch/partition |
 
-Nothing writes the last two until P4. Earlier proposals of `input_changes`,
+`streaming.speed` (P4) writes the last two. Earlier proposals of `input_changes`,
 `speed_hourly_views` and `speed_weather_views` are replaced by `key_dependencies`: one
 document makes conditional publication atomic. Vintage times are fixed-width UTC text
 with microseconds, because BSON dates hold only milliseconds. Names taken from input
 (variables, flags) are stored as values, never as field names. Generations are kept;
 there is no deletion policy yet.
+
+### Implemented speed collections — speed schema v1 (P4)
+
+`database/speed.py` (`initialize_speed`) creates these with strict validators, versioned
+separately from product schema v1 (`SPEED_SCHEMA_VERSION`). Live and experiment data stay in
+their own databases; an experiment-only collection is never created in the live database.
+
+| Collection | Scope | Identity | State |
+| --- | --- | --- | --- |
+| `speed_facts` | both | Live: hash of the decision; experiment: the `quality_decisions` ID | Insert-only decision of one delivery that feeds a product: `product_key`, `entity_id`, `sensor_id`, `event_time` (fixed-width UTC text), canonical `decision_json`, first Kafka position. No TTL |
+| `speed_batches` | both | BSON `ObjectId` `_id`; unique `batch_key` (`query\|checkpoint version\|batch id`) | One metrics document per micro-batch ([schema](streaming.md#metrics-p45-speed_batches)); `ObjectId` timestamp is read by monitoring for staleness checks; TTL 14 days on `created_at`; the only TTL |
+| `speed_rejections` | experiment | Kafka record | Records the shared rules could not process (`rule_error`), raw bytes kept |
+| `experiment_runs` | experiment | Run ID | Immutable run: comparison ID, mode, snapshot hash (`snapshot_id`), rule version, injector version, wrapper version, topic, source (`speed-job` or `register-run`), `created_at`. Read by `api.repository` |
+
+The experiment `stations`/`station_weather` rows written for the API are minimal and
+insert-only (stationary, `pm25`; names and coordinates null). Facts are not counters:
+every count in a product is recomputed from the stored unique facts.
 
 ### Target product collections — P7 and later
 
@@ -422,7 +439,6 @@ Names below are proposed and require validators, index tests and migrations.
 
 | Collection | Proposed unique key | Required state |
 | --- | --- | --- |
-| `experiment_runs` | Run ID | Comparison/mode/snapshot/rules/config, immutable |
 | `models` | Model version | Artifact reference, split/feature lineage and metrics |
 | `predictions` | Scope/run/station/origin/horizon/model | Prediction, input cutoff and quality status |
 | `graph_results` | Graph version + entity ID | Optional P9 output |

@@ -1,0 +1,12 @@
+# Allowlist for Dockerfile.spark (BuildKit reads <Dockerfile>.dockerignore).
+*
+!pyproject.toml
+!models.py
+!collectors
+!database
+!streaming
+!ml
+!bench
+!graph
+**/__pycache__
+**/*.pyc
