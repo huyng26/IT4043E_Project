@@ -237,3 +237,73 @@ retraction, partial weather usability and safe recovery after partial writes. Th
 run on the cluster.
 P5 adds fixed-cutoff batch parity and read fencing. Fake-service unit tests alone
 do not satisfy real Kafka/Spark/HDFS recovery gates.
+
+## Diagnostic streaming demos (P4.6)
+
+`streaming.demos` provides six isolated **diagnostic** Spark jobs that demonstrate
+the coursework Spark features not used in the authoritative serving path (which
+relies on `foreachBatch`, revision selection before usability, and native Spark
+DataFrame expressions).
+
+**Isolation rule:** diagnostic streaming queries never write to serving MongoDB
+and never share checkpoints with `streaming.spark`, `streaming.archive`, or
+`streaming.speed`. Their checkpoints live under `checkpoints/diagnostics/...` and
+their evidence bundles live under `diagnostics/<demo>/<run-ts>/`. Late events
+dropped by the diagnostic watermark still reach the immutable raw archive and the
+authoritative correction-aware speed/batch path.
+
+### CLI and evidence layout
+
+```sh
+python -m streaming.demos <demo> \
+  --source <topics-or-path> \
+  --output-root <local-or-hdfs-diagnostics-root> \
+  [--available-now | --max-seconds N]
+```
+
+Every demo writes `<output-root>/<demo>/<run-ts>/` containing:
+
+- `plan.txt`: formatted Spark physical plan(s) (`explainString(..., "formatted")`)
+- `progress.json` (streaming demos): `lastProgress`, `recentProgress`, and extracted
+  state-operator metrics (`numRowsTotal`, `stateMemory` / `memoryUsedBytes`,
+  `numRowsDroppedByWatermark`)
+- `result-sample.json`: small deterministic output sample and summary counts
+- `timings.json`: elapsed wall-clock timings, row counts, and demo metadata
+- `README.md`: short summary of what the run demonstrates and isolation caveats
+
+### Implemented demos
+
+| Demo (`<demo>`) | Module | What it demonstrates |
+| --- | --- | --- |
+| `output-modes` | `streaming/demos/output_modes.py` | `append` (parsed decisions to Parquet), `update` (per-station running counts via `foreachBatch`), and `complete` (bounded `(topic, domain, disposition)` totals to memory sink) |
+| `watermark` | `streaming/demos/watermark.py` | Event-time 1-hour PM2.5 tumbling window per station with configurable `withWatermark` (default `24 hours`) and `dropDuplicatesWithinWatermark(["delivery_id"])`, reporting `numRowsDroppedByWatermark` |
+| `stateful` | `streaming/demos/stateful.py` | Per-station `GroupedData.applyInPandasWithState` tracking `last_value`, consecutive `flatline_count`, `reading_count`, EWMA, and `spike_flag` with processing-time or event-time timeout and checkpoint recovery under `checkpoints/diagnostics/stateful/` |
+| `udfs` | `streaming/demos/udfs.py` | Vectorized `pandas_udf` (`ArrowEvalPython`) vs identical native Spark Catalyst expressions for PM2.5 air-quality band + usability classification, with parity verification and timing comparison |
+| `custom-agg` | `streaming/demos/custom_agg.py` | Coverage-weighted PM2.5 grouped-aggregate `pandas_udf` (`Series, Series -> float`) used in both `groupBy("station_id", "day").agg(...)` (`AggregateInPandas`) and `Window.partitionBy("station_id").orderBy("epoch").rangeBetween(-23h, 0)` (`WindowInPandas`) |
+| `advanced-agg` | `streaming/demos/advanced_agg.py` | `percentile_approx` (p50/p90/p95/p99), `rollup`/`cube` over `(domain, station_id, day)` with `grouping_id` (`Expand`), and rolling 24h `rangeBetween` mean + sample/pop std (references `streaming/spark_products.py` for weather pivot/unpivot rather than duplicating it) |
+
+**Memory bound for `custom-agg`:** grouped-aggregate `pandas_udf` performs no
+partial (map-side) aggregation, so Spark materializes each group's rows into
+executor Arrow/Pandas buffers before invoking Python. Grouping by
+`(station_id, day)` bounds each group to at most 24 hourly rows (<1 KiB payload);
+partitioning the rolling window by `station_id` bounds each partition to one
+station's hourly history (~720 rows / ~12 KiB per 30 days), safely inside the
+3 GiB executor envelope. Never apply a grouped-aggregate `pandas_udf` over an
+unpartitioned global window.
+
+### Running on K3s
+
+Edit `deploy/k3s/jobs/spark-demos/kustomization.yaml` (`DEMO`, `SOURCE`,
+`OUTPUT_ROOT`, `MAX_SECONDS`), then run:
+
+```sh
+kubectl -n urban-air delete job spark-demos --ignore-not-found
+kubectl apply -k deploy/k3s/jobs/spark-demos
+kubectl -n urban-air wait --for=condition=complete job/spark-demos --timeout=15m
+kubectl -n urban-air logs job/spark-demos
+```
+
+The Job uses `serviceAccountName: spark-driver`, `urban-air-quality-spark-k8s:local`
+(`imagePullPolicy: Never`), and mounts `spark-config` at `/etc/spark-k8s` so
+cluster executors spread across both nodes and event logs appear in the Spark
+History Server.
