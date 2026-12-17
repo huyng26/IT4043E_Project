@@ -17,6 +17,7 @@ from models import (
 
 # Preserve the shared helper imports used by collectors and database modules.
 __all__ = [
+    "PM25_UNIT_FACTORS",
     "canonical_json",
     "current_measurements",
     "digest",
@@ -26,13 +27,14 @@ __all__ = [
     "utc_time",
 ]
 
+PM25_UNIT_FACTORS = {"ug/m3": 1.0, "µg/m³": 1.0, "μg/m³": 1.0, "mg/m3": 1000.0}
+
 
 def parse_measurement(raw: object) -> Measurement:
     """Validate the shared input model, then apply PM2.5 quality rules."""
     event = MeasurementEvent.from_dict(raw)
     quality = []
-    factors = {"ug/m3": 1.0, "µg/m³": 1.0, "μg/m³": 1.0, "mg/m3": 1000.0}
-    factor = factors.get(event.unit)
+    factor = PM25_UNIT_FACTORS.get(event.unit)
     if factor is None:
         quality.append("unsupported_unit")
     if event.value is None:

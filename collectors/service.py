@@ -7,7 +7,7 @@ from datetime import timedelta
 from collectors.openaq import adapt_measurement
 from collectors.storage import now, rejected_envelope
 from collectors.weather import adapt_weather, fetch_weather
-from streaming.measurements import digest, timestamp, utc_time
+from streaming.measurements import digest, parse_measurement, timestamp, utc_time
 
 LOGGER = logging.getLogger(__name__)
 
@@ -113,10 +113,21 @@ def stage_latest(store, response, parameter):
 
 
 def stage_measurements(store, page, sensor):
+    bounds = (page.context or {}).get("bounded_window")
+    if bounds is not None:
+        start, end = (utc_time(bounds[field], field) for field in ("start", "end"))
     rejected = 0
     for index, payload in enumerate(page.payload["results"]):
         try:
             envelope = adapt_measurement(payload, sensor, page.collected_at)
+            if bounds is not None:
+                measurement = parse_measurement(envelope)
+                if "unsupported_reporting_period" in measurement.quality_flags:
+                    raise ValueError("bounded profile requires an aligned one-hour PM2.5 period")
+                if "unsupported_unit" in measurement.quality_flags:
+                    raise ValueError("bounded profile requires a supported PM2.5 mass unit")
+                if not start <= measurement.period_start < measurement.period_end <= end:
+                    raise ValueError("PM2.5 period falls outside the bounded collection window")
         except ValueError as error:
             envelope = rejected_envelope(
                 payload,
@@ -198,17 +209,20 @@ def recover_pending(store, source=None):
 
 
 def collect_sensor(
-    client, store, sensor, start, end, window_hours=24, progress_key=None
+    client, store, sensor, start, end, window_hours=24, progress_key=None, *, bounded=False
 ):
     key = progress_key or f"openaq:live:{sensor['sensor_id']}"
     counts = {"records": 0, "rejected": 0, "windows": 0}
     while start < end:
         stop = min(end, start + timedelta(hours=window_hours))
+        context = {"kind": "openaq", "sensor": sensor}
+        if bounded:
+            context["bounded_window"] = {"start": timestamp(start), "end": timestamp(stop)}
         for page in client.measurements(
             sensor["sensor_id"],
             start,
             stop,
-            context={"kind": "openaq", "sensor": sensor},
+            context=context,
         ):
             records, rejected = stage_measurements(store, page, sensor)
             counts["records"] += records

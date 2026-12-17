@@ -14,7 +14,7 @@ except ImportError as error:
 
 from collectors.http import Response
 from collectors.openaq import adapt_measurement
-from collectors.service import stage_latest, stage_measurements
+from collectors.service import recover_pending, stage_latest, stage_measurements
 from collectors.storage import CollectorStore, rejected_envelope
 from collectors.weather import VARIABLES, adapt_weather
 from models import canonical_json
@@ -157,6 +157,33 @@ class PipelineContractTests(unittest.TestCase):
         repository = self.process("air_quality_raw", queued["envelope"])
         (_, (_record, reason), _) = repository.named("record_stream_rejection")[0]
         self.assertTrue(reason.startswith("collector rejected input:"))
+
+    def test_bounded_measurement_recovery_preserves_valid_rows_and_rejections(self):
+        valid = measurement_row(value=None)
+        unsupported_unit = measurement_row()
+        unsupported_unit["parameter"] = {**PARAMETER, "units": "ppm"}
+        half_hour = measurement_row()
+        half_hour["period"]["datetimeTo"]["utc"] = "2026-01-01T00:30:00Z"
+        outside = measurement_row()
+        outside["period"]["datetimeFrom"]["utc"] = "2026-01-01T01:00:00Z"
+        outside["period"]["datetimeTo"]["utc"] = "2026-01-01T02:00:00Z"
+        page = response({"results": [valid, unsupported_unit, half_hour, outside]})
+        store = StagingStore()
+        self.assertEqual(stage_measurements(store, page, SENSOR), (4, 0))
+
+        page.context = {"kind": "openaq", "sensor": SENSOR, "bounded_window": {
+            "start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z",
+        }}
+        recovered = StagingStore()
+        recovered.pending_responses = lambda _source: iter([page])
+        self.assertEqual(recover_pending(recovered), 1)
+        accepted, *rejected = [row["envelope"] for row in recovered.enqueued()]
+        self.assertIsNone(accepted["value"])
+        self.assertEqual(accepted["provider_payload"], valid)
+        self.assertEqual([row["provider_payload"] for row in rejected], [unsupported_unit, half_hour, outside])
+        for row, reason in zip(rejected, ("mass unit", "one-hour", "outside the bounded")):
+            self.assertEqual(row["status"], "rejected")
+            self.assertIn(reason, row["error"])
 
     def test_latest_snapshot_from_collector_is_accepted(self):
         store = StagingStore()
