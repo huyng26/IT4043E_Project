@@ -1,0 +1,12 @@
+# Benchmark suite runner (P8.2): delegates to run/ so both
+#   deploy/k3s/scripts/run-job.sh bench --pause-speed
+# and
+#   deploy/k3s/scripts/run-job.sh bench/run --pause-speed
+# work. Generate the synthetic workload first:
+#   deploy/k3s/scripts/run-job.sh bench/generate --pause-speed
+# Edit deploy/k3s/jobs/bench/run/kustomization.yaml (EXPERIMENT, WORKLOAD, RUN_ID) before applying.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - run
