@@ -122,6 +122,7 @@ class MongoRepository:
         reasons: dict[str, str] = {}
         try:
             from pymongo import MongoClient
+            from pymongo.errors import InvalidName
         except ImportError:
             reason = "the MongoDB driver is not installed"
             return cls({}, reasons={"live": reason, "experiment": reason})
@@ -145,9 +146,19 @@ class MongoRepository:
         except Exception:  # noqa: BLE001 - a bad URI must not crash or leak into output
             reason = "MONGO_URI is not usable"
             return cls({}, reasons={"live": reason, "experiment": reason})
-        databases = {"live": client[live]}
-        if experiment:
-            databases["experiment"] = client[experiment]
+        databases = {}
+        for scope, name, setting in (("live", live, "MONGO_DATABASE"),
+                                     ("experiment", experiment, "QUALITY_MONGO_DATABASE")):
+            if name is None:
+                continue
+            try:
+                databases[scope] = client[name]
+            except InvalidName:
+                reasons[scope] = f"{setting} is not a valid MongoDB database name"
+
+        if not databases:
+            client.close()
+            return cls({}, reasons=reasons)
         return cls(databases, reasons=reasons, client=client)
 
     def close(self) -> None:

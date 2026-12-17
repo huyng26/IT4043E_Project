@@ -177,6 +177,32 @@ class MongoRepositoryTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(Unavailable):
                 repository.run_info(run_id="r")
 
+    def test_invalid_database_name_only_disables_the_misconfigured_scope(self):
+        try:
+            from pymongo.errors import InvalidName
+        except ImportError:
+            self.skipTest("pymongo is not installed")
+
+        def database(name):
+            if name == "bad/name":
+                raise InvalidName("private driver detail")
+            return FakeDatabase()
+
+        for settings, expected, closes_at_setup in (
+            ({"MONGO_DATABASE": "bad/name"}, (False, False), True),
+            ({"QUALITY_MONGO_DATABASE": "bad/name"}, (True, False), False),
+            ({"MONGO_DATABASE": "bad/name", "QUALITY_MONGO_DATABASE": "experiment"}, (False, True), False),
+        ):
+            with self.subTest(settings=settings), mock.patch("pymongo.MongoClient") as make_client:
+                client = make_client.return_value
+                client.__getitem__.side_effect = database
+                repository = MongoRepository.from_environment(settings)
+                self.addCleanup(repository.close)
+                checks = repository.readiness()
+                self.assertEqual((checks["live_database"]["ok"], checks["experiment_database"]["ok"]), expected)
+                self.assertEqual(client.close.call_count, int(closes_at_setup))
+                self.assertNotIn("private driver detail", json.dumps(checks))
+
     def test_missing_resolver_is_unavailable_not_a_crash(self):
         repository = MongoRepository({"live": FakeDatabase()})
         with mock.patch.dict(sys.modules, {"database.serving": None}):

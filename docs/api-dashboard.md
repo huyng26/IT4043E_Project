@@ -93,6 +93,8 @@ has `/api/v1/openapi.json` and `/api/docs`.
 
 The live API opens one MongoDB client when the application starts and closes it
 on shutdown. Demo mode uses in-memory data.
+An invalid database name disables the corresponding scope and appears as a
+configuration error in readiness.
 
 A success is `{meta, data, page?}`; an error is `{error: {code, message, details}}`.
 Details settled during implementation:
