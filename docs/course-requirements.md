@@ -27,7 +27,7 @@ Last reviewed against `main` at `ec3098c` (P3.2 infra, P4 speed, P4.6 demos, P7 
 | Lambda architecture, end to end | Partial | Code complete; run end-to-end on real data on K3s (P8.1) |
 | Technology stack | Partial | P3.2: execute Azure scripts, build images, run K3s with real HDFS and 2-node Spark executors |
 | Spark skills (18 items) | 18 code written (all pending VM/cluster evidence) | Run Spark tests on Node A and execute all jobs on real/benchmark data to save plans and metrics |
-| Report: problem, architecture, implementation | Partial | Big-data suitability analysis; collect real monitoring evidence |
+| Report: problem, architecture, implementation | Partial | 4V suitability drafted in [report-draft.md](report-draft.md); collect real monitoring evidence |
 | Report: Lessons Learned | Gap | Write lessons across the 11 categories as cluster runs produce numbers |
 
 The biggest risk is deployment: until P3.2 runs, everything has only run in CI or locally on Docker Compose, and the guidelines say "Docker alone is not encouraged".
@@ -101,7 +101,7 @@ pollution transport.
 | Section | Required content | Where it comes from | Status |
 | --- | --- | --- | --- |
 | 1. Problem definition | Selected problem | [Architecture](architecture.md) | Done |
-| | Suitability for big data | Not written. Argue with volume (global OpenAQ catalog, 548k re-derived envelopes), velocity (continuous polling), variety (PM2.5 + weather vintages) and veracity (noisy data experiment) | Gap |
+| | Suitability for big data | Drafted in [report-draft.md](report-draft.md#1-suitability-for-big-data-4v-analysis) (volume, velocity, variety, veracity + scope caveats) | Partial (draft; add K3s numbers after P3.2/P8) |
 | | Scope and limitations | [Architecture: scope and exclusions](architecture.md#exclusions) | Done |
 | 2. Architecture and design | Overall Lambda architecture | [Architecture](architecture.md#data-flow) | Done |
 | | Components and roles | [Architecture: ownership](architecture.md#ownership) | Done |
