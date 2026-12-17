@@ -1,5 +1,5 @@
 # Idempotent: safe to run on every start. Job specs are immutable, so delete the
-# old Jobs before re-applying a changed one (docs/operations.md).
+# old Jobs before re-applying a changed one (docs/deployment.md#operations).
 apiVersion: batch/v1
 kind: Job
 metadata:

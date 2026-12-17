@@ -15,7 +15,7 @@ if [[ -d "${dir}" && -n "$(ls -A "${dir}")" ]]; then
 fi
 if [[ "${HDFS_ALLOW_FORMAT:-}" != "true" ]]; then
   echo "refusing: ${dir} is empty. If this is the first install (not a missing disk)," >&2
-  echo "create ConfigMap hdfs-bootstrap with HDFS_ALLOW_FORMAT=true; see docs/operations.md" >&2
+  echo "create ConfigMap hdfs-bootstrap with HDFS_ALLOW_FORMAT=true; see docs/deployment.md (Operations)" >&2
   exit 1
 fi
 exec hdfs namenode -format -nonInteractive

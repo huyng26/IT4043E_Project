@@ -21,9 +21,11 @@ requests and safety rules. Task design, ownership and handoff details live in
    - The contracts your feature touches (for example
      [data-contracts.md](docs/data-contracts.md),
      [data-quality.md](docs/data-quality.md),
-     [mongodb-schema.md](docs/mongodb-schema.md)) and the affected source and tests.
+     [batch-serving.md](docs/batch-serving.md)) and the affected source and tests.
+   - [docs/course-requirements.md](docs/course-requirements.md): which course
+     requirement your work helps cover, and what evidence it should leave.
    - Any handoff for your area, for example
-     [docs/quality-handoff.md](docs/quality-handoff.md) or `docs/evidence/`.
+     [the quality experiment runbook](docs/data-quality.md#running-the-experiments) or `docs/evidence/`.
 3. Check that nobody else is on the same work: look at open pull requests and
    remote branches (`git branch -r`). One person owns a shared interface at a time.
 4. Write down the task using the
@@ -90,7 +92,7 @@ Leave out the phase part when the work belongs to no phase (`fix/outbox-retry`).
   ```
 
 - Services run through Docker Compose profiles (`pipeline`, `quality`, …); see
-  [docs/operations.md](docs/operations.md). Never use `docker compose down -v`:
+  [docs/deployment.md](docs/deployment.md#operations). Never use `docker compose down -v`:
   `-v` deletes volumes, including the databases.
 - MongoDB has no memory limit by default and grows its cache. Stop services you
   are not using (`docker compose stop`); data is kept in volumes.

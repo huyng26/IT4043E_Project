@@ -347,18 +347,25 @@ Tasks:
   remaining credit. Export essential artifacts off the cluster.
 - **P8.5:** Finalize runbook commands, environment lock, evidence index and demo
   presentation against actual implementation.
+- **P8.6:** Set up and document monitoring that fits the cluster budget; see
+  [course requirements](course-requirements.md#report-requirements).
+- **P8.7:** Write the course report: big-data suitability, architecture,
+  implementation and Lessons Learned in the course template. Check every row of
+  [course requirements](course-requirements.md) has evidence or a stated gap.
 
 **Acceptance:** another teammate reproduces the demo from the runbook; every core
 claim points to evidence; no unresolved data-loss, leakage or stale-value revival
-bug remains. Missing course rubric details are explicitly marked for instructor
-confirmation.
+bug remains. Course details the guidelines don't give (grading, deadline, format)
+are explicitly marked for instructor confirmation.
 
 **Handoff:** release commit, reproducibility manifest, evidence index, limitations
 and shutdown/retention decision.
 
 ## P9 — Optional graph extension
 
-Only after core gates pass and budget/time remain. Build station relationships
+Only after core gates pass and budget/time remain. The course guidelines list
+GraphFrames among the Spark skills, so aim for at least a small version; see
+[course requirements](course-requirements.md#spark-skills). Build station relationships
 using distance and/or training-window correlations; document edge thresholds and
 missing-data handling. Run GraphFrames algorithms, publish a small interpretable
 output and measure cost. Do not infer causality from correlation, and do not

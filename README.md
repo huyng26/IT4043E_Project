@@ -12,8 +12,8 @@ a serving layer selects consistent results. Both paths use shared quality rules.
 | Need | Document |
 | --- | --- |
 | What actually runs today | [Current implementation](docs/current-state.md) |
-| Scope and design decisions | [System design](docs/system-design.md) |
-| Components and data flow | [Architecture](docs/architecture.md) |
+| Scope, design decisions, components and data flow | [Architecture and system design](docs/architecture.md) |
+| Course requirements and how we cover them | [Course requirements](docs/course-requirements.md) |
 | User workflows | [Use cases](docs/use-cases.md) |
 | Implement the next slice | [Phase plan](docs/implementation-plan.md) |
 | Start a feature (branches, tests, PRs) | [Contributing](CONTRIBUTE.md) |
@@ -21,12 +21,16 @@ a serving layer selects consistent results. Both paths use shared quality rules.
 | Find contracts and runbooks | [Documentation index](docs/README.md) |
 
 **Implemented:** collectors, durable collection state/outbox, Kafka publication,
-live Spark-to-MongoDB fact projection, and a PM2.5 quality experiment runnable
-locally or through Compose. Multisource snapshot export/import is available for
-frozen inputs; see the [snapshot guide](docs/collectors.md#frozen-multisource-snapshots--p13p14).
+live Spark-to-MongoDB fact projection, a PM2.5 quality experiment runnable locally
+or through Compose, multisource snapshots
+([snapshot guide](docs/collectors.md#frozen-multisource-snapshots--p13p14)), a local
+paired PM2.5 + weather experiment, a raw Kafka archiver, batch rebuild with a
+serving resolver, the FastAPI service and React dashboard, and K3s manifests.
+Most of this has only run on synthetic data and never on Kubernetes.
 
-**Pending:** weather quality experiments, Kubernetes, HDFS archive, distributed
-hourly aggregation, batch reconciliation, product API/dashboard and forecasting.
+**Pending:** a real data snapshot, running on Kubernetes with HDFS, distributed
+hourly speed products, forecasting and the course report. See
+[course requirements](docs/course-requirements.md) for what is still missing.
 A module name or diagram is not proof that a capability is implemented.
 
 ## Run the existing local reference
@@ -49,7 +53,7 @@ python3 -m venv .venv
 
 Use the [collector guide](docs/collectors.md),
 [streaming guide](docs/streaming.md), and
-[quality handoff](docs/quality-handoff.md) for current service commands.
+[quality experiment runbook](docs/data-quality.md#running-the-experiments) for current service commands.
 Compose is a development setup, not the required Kubernetes deployment.
 
 ## Agreed constraints
@@ -78,6 +82,8 @@ provision resources or spend credit.
 | `config/` | Development configuration and disabled quality example |
 | `data/` | Small fixtures; generated outputs are ignored |
 | `tests/` | Unit/contract tests, often using external-service fakes |
-| `api/`, `ml/`, `dashboard/quality/` | Product extension points; implementation pending |
+| `api/`, `dashboard/` | FastAPI service and React dashboard |
+| `ml/` | Forecasting; implementation pending |
+| `deploy/` | K3s manifests and the Spark-on-Kubernetes image |
 | `docs/` | Design, contracts, phase gates, runbooks and historical assets |
 | `compose.yaml` | Existing local service profiles |

@@ -1,4 +1,4 @@
-# Apply with `kubectl apply -k deploy/k3s` after the preflight in docs/operations.md.
+# Apply with `kubectl apply -k deploy/k3s` after the preflight in docs/deployment.md#operations.
 # Secrets are created separately (see secrets/); none are stored here.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

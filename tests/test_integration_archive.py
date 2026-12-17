@@ -4,7 +4,7 @@
         [URBAN_AIR_HDFS=hdfs://hdfs-namenode:8020/integration-tests] \\
         python -m unittest tests.test_integration_archive -v
 
-Needs pyspark 3.5 with Java 17 and the Kafka connector; docs/operations.md has a
+Needs pyspark 3.5 with Java 17 and the Kafka connector; docs/deployment.md#operations has a
 container command. It only ever touches topics named ``itest-<random>`` that it
 created itself, and one new random directory, both removed afterwards.
 """

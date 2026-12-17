@@ -91,8 +91,8 @@ winning; a resumed build fencing the old one; crash after validation and after t
 
 ## Documentation updated
 
-`batch-serving.md`, `mongodb-schema.md`, and P5's entries in `current-state.md`,
-`implementation-plan.md` and `data-quality-implementation.md`.
+`batch-serving.md`, `data-contracts.md#mongodb-storage`, and P5's entries in `current-state.md`,
+`implementation-plan.md` and `data-quality.md#implementation-map`.
 
 ## Next bounded task
 
