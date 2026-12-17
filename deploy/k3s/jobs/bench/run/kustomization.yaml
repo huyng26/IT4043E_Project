@@ -1,0 +1,22 @@
+# One benchmark experiment (or all) on a generated workload; results go to
+# $ARCHIVE_ROOT/bench/$WORKLOAD/results/$RUN_ID/<experiment>/{metrics.json,plan-*.txt}.
+# Pause spark-speed first, set RUN_ID (and EXPERIMENT), then:
+#   deploy/k3s/scripts/run-job.sh bench --pause-speed
+# (or run-job.sh bench/run --pause-speed; manually: kubectl apply -k deploy/k3s/jobs/bench).
+# Run one experiment at a time on a quiet cluster: concurrent load changes the timings.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: bench-run-params
+    literals:
+      - EXPERIMENT=all # pruning bucketing caching plans joins shuffle-partitions all
+      - WORKLOAD=100k
+      - RUN_ID=REPLACE-ME
+      - REPS=3
+      - BUCKETS=16
+      - SHUFFLE_PARTITIONS=8,32,200
