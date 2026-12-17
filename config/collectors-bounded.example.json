@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "start": "2026-01-01T00:00:00Z",
+  "end": "2026-01-02T00:00:00Z",
+  "stations": [
+    {"station_id": "openaq:7", "sensor_ids": ["openaq:42"]}
+  ]
+}
