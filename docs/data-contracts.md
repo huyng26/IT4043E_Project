@@ -14,7 +14,7 @@ from proposed extensions. P1/P2 must implement and test the extensions before us
 | Serving MongoDB | v2 | Add separately versioned product/generation collections |
 | Quality wrapper/decision/manifest | v1 | v2 implemented locally (`streaming/quality/contracts_v2.py`); Kafka/Spark dispatch pending |
 | Rules | rules-v1 | rules-v2 implemented (`streaming/quality/rules_v2.py`); rules-v1 unchanged |
-| Injector | injector-v1, injector-v2 | injector-v3-multisource implemented (`streaming/quality_paired.py`); v1/v2 unchanged |
+| Injector | injector-v1, injector-v2 | injector-v3-multisource and injector-v4-multisource (adds `spike`/`flatline` group scenarios) implemented (`streaming/quality_paired.py`); v1/v2/v3 unchanged |
 | Warnings | — | warnings-v1 (`streaming/quality/warnings.py`), advisory only |
 | Frozen snapshot | Existing PM2.5 envelope JSONL | Explicit multisource snapshot format v1 |
 | Product/API | Product schema v1 (P5); speed schema v1 (P4) | Initial versioned contracts in P4–P6 |

@@ -4,7 +4,7 @@
   "rule_version": "rules-v2",
   "experiment": {
     "seed": 4043,
-    "injector_version": "injector-v3-multisource",
+    "injector_version": "injector-v4-multisource",
     "profile": "mixed-15",
     "domains": ["pm25", "weather"],
     "fault_types": [
@@ -19,7 +19,7 @@
       "malformed_payload",
       "integrity_mismatch"
     ],
-    "group_scenarios": ["missing_interval", "correction_to_null"],
+    "group_scenarios": ["missing_interval", "correction_to_null", "spike", "flatline"],
     "group_fraction": 0.1
   },
   "warnings": {

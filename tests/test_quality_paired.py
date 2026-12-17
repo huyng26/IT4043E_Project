@@ -12,8 +12,9 @@ import unittest
 from pathlib import Path
 
 from paired_support import (
-    FETCH, config, export, payload, pm25_envelope, weather_envelope, weather_values,
+    FETCH, config, context, export, payload, pm25_envelope, weather_envelope, weather_values,
 )
+from collectors.snapshot import export_snapshot, outbox_records
 from streaming.quality.contracts import build_wrapper
 from streaming.quality.contracts_v2 import (
     MODE_TOPICS, build_wrapper_v2, decode_wrapper_v2_payload, validate_decision_v2,
@@ -23,7 +24,10 @@ from streaming.quality.paired_run import process_run
 from streaming.quality.rules import evaluate_payload
 from streaming.quality.rules_v2 import evaluate_payload_v2, select_current_v2
 from streaming.quality.warnings import compute_warnings, validate_warning_config
-from streaming.quality_paired import ROW_FAULTS, build_paired, main, validate_config
+from streaming.quality_paired import (
+    GROUP_SCENARIOS, INJECTOR_V4_VERSION, INJECTOR_VERSION, ROW_FAULTS, WARNING_SCENARIOS,
+    build_paired, main, validate_config,
+)
 from streaming.quality_paired_evaluation import evaluate_paired, evaluate_run_dir
 
 SHA = "a" * 64
@@ -517,6 +521,258 @@ class EvaluatorTests(unittest.TestCase):
             self.assertEqual(main(["evaluate", "--run-dir", str(out)]), 0)
         report = json.loads((out / "evaluator" / "evaluation.json").read_text())
         self.assertEqual(report, evaluate_run_dir(out))
+
+
+class WarningInjectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls._temp.name)
+        cls.snapshot = cls.root / "snapshot"
+        cls.snapshot_id = export(cls.snapshot, stations=3, hours=16)["snapshot_id"]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._temp.cleanup()
+
+    def v4_config(self, profile="single-fault", faults=("numeric_string",), scenarios=(),
+                  *, warnings=None, selected_input_fraction=0.0, group_fraction=0.5, seed=4043,
+                  **experiment):
+        cfg = config(
+            profile, faults, scenarios, seed=seed,
+            injector_version=INJECTOR_V4_VERSION,
+            group_fraction=group_fraction,
+            **experiment,
+        )
+        if profile in ("control", "single-fault", "mixed"):
+            cfg["experiment"]["selected_input_fraction"] = selected_input_fraction
+        if warnings is not None:
+            cfg["warnings"] = warnings
+        return cfg
+
+    def run_pair(self, snapshot, cfg, name):
+        out = self.root / name
+        summary = build_paired(snapshot, out, config=cfg)
+        results = {mode: process_run(out, mode=mode) for mode in MODE_TOPICS}
+        manifest = json.loads((out / "evaluator" / "manifest.json").read_text())
+        return out, summary, manifest, results, evaluate_paired(manifest, results["normal"], results["noisy"])
+
+    def export_custom(self, name, rows, stations=1):
+        snap = self.root / name
+        catalog, mappings, metadata = context(stations)
+        export_snapshot(
+            outbox_records(rows, namespace=name), snap,
+            catalog=catalog, mappings=mappings, metadata=metadata,
+        )
+        return snap
+
+    def assert_checks(self, report):
+        failed = {k: v for k, v in report["checks"].items() if v is False}
+        self.assertEqual(failed, {}, report["examples"])
+
+    def test_spike_injection_both_domains(self):
+        cfg = self.v4_config(scenarios=("spike",), group_fraction=0.25)
+        out, summary, manifest, _, report = self.run_pair(self.snapshot, cfg, "spike-both")
+        self.assert_checks(report)
+        self.assertIs(report["checks"]["injected_warnings_detected"], True)
+        self.assertEqual(manifest["injector_version"], INJECTOR_V4_VERSION)
+        self.assertGreater(summary["warning_scenarios"], 0)
+        injected = report["warnings"]["injected"]
+        self.assertEqual(injected["detection_rate"]["value"], 1.0)
+        domains = {row["domain"] for row in injected["by_scenario"] if row["scenario"] == "spike"}
+        self.assertEqual(domains, {"pm25", "weather"}, injected)
+        # Advisory spikes never reduce usability and are not counted as repairs.
+        self.assertEqual(report["coverage"]["pm25"]["retained"]["value"], 1.0)
+        self.assertIsNone(report["repair_accuracy"]["value"])
+        # Processor inputs carry no fault labels and still work with evaluator/ removed.
+        hidden = self.root / "spike-no-eval"
+        shutil.copytree(out, hidden)
+        shutil.rmtree(hidden / "evaluator")
+        self.assertEqual(process_run(hidden, mode="noisy")["decisions"],
+                         process_run(out, mode="noisy")["decisions"])
+
+    def test_flatline_injection_both_domains_and_precipitation_exempt(self):
+        cfg = self.v4_config(scenarios=("flatline",), group_fraction=0.25)
+        _, _, manifest, _, report = self.run_pair(self.snapshot, cfg, "flatline-both")
+        self.assert_checks(report)
+        self.assertIs(report["checks"]["injected_warnings_detected"], True)
+        injected = report["warnings"]["injected"]
+        self.assertEqual(injected["detection_rate"]["value"], 1.0)
+        domains = {row["domain"] for row in injected["by_scenario"] if row["scenario"] == "flatline"}
+        self.assertEqual(domains, {"pm25", "weather"}, injected)
+        weather_vars = {item["variable"] for item in manifest["warning_scenarios"] if item["domain"] == "weather"}
+        self.assertNotIn("precipitation", weather_vars)
+        # paired_support sets surface_pressure constant in the baseline; never pick an already-flat run.
+        self.assertNotIn("surface_pressure", weather_vars)
+        self.assertEqual(report["coverage"]["pm25"]["retained"]["value"], 1.0)
+
+    def test_flatline_with_unchanged_final_point(self):
+        rows = [
+            {"_id": f"pm-{h}", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+             "envelope": pm25_envelope(1, "a", h, val)}
+            for h, val in enumerate((20, 25, 25, 20))
+        ]
+        rows.append({"_id": "wx-0", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+                     "envelope": weather_envelope(1, 0, weather_values(1, 0))})
+        snap = self.export_custom("snap-unchanged-final", rows)
+        cfg = self.v4_config(scenarios=("flatline",), group_fraction=1.0, domains=["pm25"])
+        _, _, manifest, _, report = self.run_pair(snap, cfg, "flatline-unchanged-final")
+        self.assert_checks(report)
+        self.assertIs(report["checks"]["injected_warnings_detected"], True)
+        self.assertEqual(len(manifest["warning_scenarios"]), 1)
+        scenario = manifest["warning_scenarios"][0]
+        # Only the two middle records (25, 25) need mutation; the final 20 remains a control delivery.
+        self.assertEqual(len(scenario["mutated_record_numbers"]), 2)
+        self.assertNotIn(scenario["target_record_number"], scenario["mutated_record_numbers"])
+
+    def test_warning_scenarios_coexist_with_mixed_faults_and_groups(self):
+        from api.report_builder import build_report
+        from api.reports import public_evaluation
+
+        cfg = self.v4_config(
+            profile="mixed-15",
+            faults=ROW_FAULTS,
+            scenarios=GROUP_SCENARIOS + WARNING_SCENARIOS,
+            group_fraction=0.1,
+        )
+        out, _, _, results, report = self.run_pair(self.snapshot, cfg, "mixed-v4")
+        self.assert_checks(report)
+        self.assertIs(report["checks"]["injected_warnings_detected"], True)
+        scenarios_seen = {row["scenario"] for row in report["warnings"]["injected"]["by_scenario"]}
+        self.assertEqual(scenarios_seen, {"spike", "flatline"})
+        for mode in MODE_TOPICS:
+            (out / mode / "results.json").write_text(json.dumps(results[mode]))
+        built = build_report(out, synthetic=True)
+        self.assertEqual(built["injector_version"], INJECTOR_V4_VERSION)
+        pub = public_evaluation(report)
+        self.assertNotIn("delivery_id", json.dumps(pub))
+
+    def test_version_guards_and_v3_manifest_unchanged(self):
+        for scenario in WARNING_SCENARIOS:
+            with self.subTest(v3_scenario=scenario), self.assertRaisesRegex(ValueError, INJECTOR_VERSION):
+                validate_config(config("mixed-30", ROW_FAULTS, (scenario,)))
+            with self.subTest(v4_row_fault=scenario), self.assertRaisesRegex(ValueError, "fault_types"):
+                validate_config(self.v4_config("single-fault", (scenario,)))
+        with self.assertRaisesRegex(ValueError, "control"):
+            validate_config(self.v4_config("control", (), ("spike",)))
+        out = self.root / "v3-check"
+        summary = build_paired(self.snapshot, out, config=config("mixed-30", ROW_FAULTS, GROUP_SCENARIOS))
+        manifest = json.loads((out / "evaluator" / "manifest.json").read_text())
+        self.assertEqual(manifest["injector_version"], INJECTOR_VERSION)
+        self.assertNotIn("warning_scenarios", manifest)
+        self.assertNotIn("warning_scenarios", summary)
+
+    def test_v4_determinism_and_warning_config_affects_comparison_id(self):
+        cfg_a = self.v4_config(scenarios=("flatline",), group_fraction=0.25)
+        cfg_b = self.v4_config(scenarios=("flatline",), group_fraction=0.25, warnings={"flatline_length": 5})
+        cfg_seed = self.v4_config(scenarios=("flatline",), group_fraction=0.25, seed=1)
+        first, second, third, fourth = (
+            self.root / "v4-a", self.root / "v4-b", self.root / "v4-len5", self.root / "v4-seed",
+        )
+        sum_a = build_paired(self.snapshot, first, config=cfg_a)
+        sum_b = build_paired(self.snapshot, second, config=cfg_a)
+        sum_c = build_paired(self.snapshot, third, config=cfg_b)
+        build_paired(self.snapshot, fourth, config=cfg_seed)
+        self.assertEqual(sum_a["comparison_id"], sum_b["comparison_id"])
+        for name in ("normal/replay.jsonl", "noisy/replay.jsonl", "run.json", "evaluator/manifest.json"):
+            self.assertEqual((first / name).read_bytes(), (second / name).read_bytes(), name)
+        self.assertNotEqual(sum_a["comparison_id"], sum_c["comparison_id"])
+        self.assertNotEqual((first / "noisy/replay.jsonl").read_bytes(), (fourth / "noisy/replay.jsonl").read_bytes())
+
+    def test_spike_respects_bounded_weather_variables(self):
+        # Humidity near 95% must spike downward to stay within [0, 100].
+        base = {k: None for k in weather_values(1, 0)}
+        rows_down = [
+            {"_id": f"wx-{h}", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+             "envelope": weather_envelope(1, h, {**base, "relative_humidity_2m": val})}
+            for h, val in enumerate((95, 96, 95, 94, 95))
+        ]
+        rows_down.append({"_id": "pm-0", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+                          "envelope": pm25_envelope(1, "a", 0, 10)})
+        snap_down = self.export_custom("snap-rh-down", rows_down)
+        cfg = self.v4_config(scenarios=("spike",), group_fraction=1.0, domains=["weather"])
+        _, _, manifest, _, report = self.run_pair(snap_down, cfg, "rh-down")
+        self.assert_checks(report)
+        self.assertEqual(len(manifest["warning_scenarios"]), 1)
+        spike_val = manifest["warning_scenarios"][0]["params"]["spike_value"]
+        self.assertTrue(0 <= spike_val < 94, spike_val)
+        self.assertIs(report["checks"]["injected_warnings_detected"], True)
+
+        # High-MAD humidity around 50% cannot fit any valid spike inside [0, 100].
+        rows_wide = [
+            {"_id": f"wx-{h}", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+             "envelope": weather_envelope(1, h, {**base, "relative_humidity_2m": val})}
+            for h, val in enumerate((20, 80, 20, 80, 50))
+        ]
+        rows_wide.append({"_id": "pm-0", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+                          "envelope": pm25_envelope(1, "a", 0, 10)})
+        snap_wide = self.export_custom("snap-rh-wide", rows_wide)
+        _, _, manifest_w, _, report_w = self.run_pair(snap_wide, cfg, "rh-wide")
+        self.assertEqual(manifest_w["warning_scenarios"], [])
+        self.assertIsNone(report_w["checks"]["injected_warnings_detected"])
+        self.assertIsNone(report_w["warnings"]["injected"]["detection_rate"]["value"])
+        self.assertIsNotNone(report_w["warnings"]["injected"]["detection_rate"]["reason"])
+
+    def test_flatline_skips_when_spike_precedence_would_override(self):
+        # Hours 0..5 are already flat (10); gap at hour 6 isolates hours 7..10 as the only
+        # consecutive non-flat 4-hour run. With window=9, its prior is six 10s + three 100s
+        # -> median 10, scale 1 -> 100 scores as spike, not flatline, so it must be skipped.
+        points = [(h, 10) for h in range(6)] + [(7, 100), (8, 105), (9, 110), (10, 115)]
+        rows = [
+            {"_id": f"pm-{h}", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+             "envelope": pm25_envelope(1, "a", h, val)}
+            for h, val in points
+        ]
+        rows.append({"_id": "wx-0", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+                     "envelope": weather_envelope(1, 0, weather_values(1, 0))})
+        snap = self.export_custom("snap-precedence", rows)
+        cfg = self.v4_config(scenarios=("flatline",), group_fraction=1.0, domains=["pm25"],
+                             warnings={"window": 9, "min_history": 3})
+        _, _, manifest, _, report = self.run_pair(snap, cfg, "flatline-precedence")
+        self.assert_checks(report)
+        self.assertEqual(manifest["warning_scenarios"], [])
+
+    def test_non_canonical_unit_prior_is_skipped_conservatively(self):
+        rows = [
+            {"_id": "pm-0", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+             "envelope": pm25_envelope(1, "a", 0, 0.02, unit="mg/m3")},
+            *[
+                {"_id": f"pm-{h}", "topic": "air_quality_raw", "key": "openaq:1", "published_at": None,
+                 "envelope": pm25_envelope(1, "a", h, 20 + h)}
+                for h in range(1, 5)
+            ],
+            {"_id": "wx-0", "topic": "weather_raw", "key": "grid:1", "published_at": None,
+             "envelope": weather_envelope(1, 0, weather_values(1, 0))},
+        ]
+        snap = self.export_custom("snap-mgm3", rows)
+        cfg = self.v4_config(scenarios=("spike",), group_fraction=1.0, domains=["pm25"])
+        _, _, manifest, _, report = self.run_pair(snap, cfg, "spike-mgm3")
+        self.assert_checks(report)
+        self.assertEqual(manifest["warning_scenarios"], [])
+
+    def test_evaluator_detects_missed_warning_and_unusable_advisory_value(self):
+        cfg = self.v4_config(scenarios=("spike",), group_fraction=0.25)
+        _, _, manifest, results, _ = self.run_pair(self.snapshot, cfg, "eval-mut")
+        target = next(item for item in manifest["warning_scenarios"] if item["domain"] == "pm25")
+        target_decision = next(d["decision"] for d in results["noisy"]["decisions"]
+                               if d["key"] == target["target_delivery_id"])
+        event_id = target_decision["identity"]["event_id"]
+
+        missed = copy.deepcopy(results["noisy"])
+        for entry in missed["warnings"]["entries"]:
+            if entry["domain"] == "pm25" and entry["event_id"] == event_id:
+                entry["status"] = "ok"
+        report_missed = evaluate_paired(manifest, results["normal"], missed)
+        self.assertFalse(report_missed["checks"]["injected_warnings_detected"])
+        self.assertLess(report_missed["warnings"]["injected"]["detection_rate"]["value"], 1.0)
+
+        unusable = copy.deepcopy(results["noisy"])
+        for item in unusable["decisions"]:
+            if item["key"] == target["target_delivery_id"]:
+                item["decision"]["usable"] = False
+        report_unusable = evaluate_paired(manifest, results["normal"], unusable)
+        self.assertFalse(report_unusable["checks"]["faults_matched_expected"])
+        self.assertFalse(report_unusable["checks"]["injected_warnings_detected"])
 
 
 if __name__ == "__main__":
