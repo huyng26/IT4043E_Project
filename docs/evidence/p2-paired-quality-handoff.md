@@ -78,8 +78,9 @@ check failed 1 test. Python 3.11 was not available locally; CI covers it.
 
 - Only synthetic snapshots were used. Run on the real P1 bounded snapshot and
   commit a sanitized summary under `docs/evidence/`.
-- Spike/flatline **injection** is not implemented; warnings are tested on
-  constructed series only.
+- ~~Spike/flatline injection is not implemented~~ — added on 2026-12-17 under
+  `injector-v4-multisource` (see the update section below); `injector-v3-multisource`
+  stays unchanged and still rejects them.
 - Wrapper v2 is not yet published to Kafka or dispatched in Spark
   (`quality_spark.py` still handles wrapper v1). That is P4.1 work.
 - Unit-variation and correction mutations keep `provider_payload` unchanged, as
@@ -87,3 +88,49 @@ check failed 1 test. Python 3.11 was not available locally; CI covers it.
 - Weather product selection uses the newest vintage before an optional
   `available_before` cutoff; product keys and coverage denominators for weather
   belong to P4.
+
+## Update — 2026-12-17 (`injector-v4-multisource` spike and flatline)
+
+Branch: `feat/p2-spike-flatline-injection` (based on `main` at `56398a4`).
+
+Added `injector-v4-multisource` in `streaming/quality_paired.py` while keeping
+`injector-v3-multisource` as the default (`INJECTOR_VERSION`) and preserving
+`GROUP_SCENARIOS = ("missing_interval", "correction_to_null")` unchanged for legacy
+reproduction and `api/demo.py` fixtures:
+
+- **New group scenarios (`WARNING_SCENARIOS`):** `spike` and `flatline` for both
+  `pm25` and `weather`, rejected by `injector-v3-multisource` and rejected in
+  `fault_types` (row faults) on both versions.
+- **Physical & precedence guards:** injected spikes respect canonical bounds
+  (including bounded `relative_humidity_2m` in `[0, 100]` and `wind_direction_10m`
+  in `[0, 359]`, skipping `360` to avoid introducing `wind_direction_360_normalized`);
+  flatlines skip `flatline_exempt_variables` (default `precipitation`), already-flat
+  runs, non-consecutive hours, and candidates where `warnings-v1` spike precedence
+  would override `flatline`. Prior reference windows and targets are reserved from
+  later group/row mutations, and groups with tied winning timestamps or ambiguous
+  non-canonical prior units are skipped conservatively.
+- **Reproducibility & isolation:** when `spike` or `flatline` is enabled, the
+  validated `warnings` config participates in `_comparison_id`. Expected warning
+  metadata (`warning_scenarios`) stays strictly inside `evaluator/manifest.json`;
+  `run.json` and `replay.jsonl` carry no labels.
+- **Evaluation & report builder:** `streaming/quality_paired_evaluation.py` keeps
+  `evaluation-v2`, checks `advisory_value_became_unusable`, adds
+  `checks.injected_warnings_detected` (`null` when no warning scenarios were
+  injected), and adds aggregate `warnings.injected` counts/rates plus
+  `untargeted_new` warnings. `api/report_builder.py` includes `spike` and
+  `flatline` in curated `EXAMPLES`, and `dashboard/src/views/Comparison.tsx` adds a
+  display label for `injected_warnings_detected`. `config/quality-paired.example.json`
+  points at `injector-v4-multisource` with `"enabled": false`.
+
+### Validation observed on 2026-12-17 (commit `fc1fff4`, synthetic snapshots only)
+
+| Command | Interpreter | Observed result |
+| --- | --- | --- |
+| `python3 -m streaming.replay --strict data/sample_measurements.jsonl > /dev/null` | Python 3.11.14 (`/opt/homebrew/opt/python@3.11/libexec/bin/python3`) | Exit 0 |
+| `python3 -m unittest discover -s tests -p test_quality_paired.py` | Python 3.11.14 | 52 tests, OK, 0 skips (13 new `WarningInjectionTests`) |
+| `python3 -m unittest discover -s tests` | Python 3.11.14 (no `pyspark`/`pymongo`/`kafka-python`/`pyyaml`) | 551 tests, OK, 87 skips |
+| `python3 -m unittest tests.test_api_core tests.test_api_routes` | Python 3.11.14 (with `fastapi`/`httpx`, no `pymongo`) | 61 tests, OK, 1 skip |
+
+Dashboard checks (`npm run check`, `npm test`, `npm run build`) were not executed
+locally because `dashboard/node_modules` is not installed; GitHub Actions runs them
+on the PR. Real-snapshot P1 validation remains open.
