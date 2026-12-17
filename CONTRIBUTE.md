@@ -188,3 +188,19 @@ Checklist:
   rather than working around them silently.
 - Finish with the [handoff template](docs/agent-workflow.md#handoff-template) in the
   pull request or a handoff doc.
+
+
+## 9. Rules for coding agents
+
+- Create the feature branch **before** editing files; never work on `main`.
+- Unless the person you are working with has said otherwise, give them the commit
+  and push commands, and let them run git, PRs and merges themselves.
+- Ask before any outward-facing or hard-to-undo action: pushing, opening or merging
+  PRs, deploying, spending cloud money, deleting data, bulk database changes, or
+  calling external APIs at scale.
+- Estimate disk and memory before pulling images or building large artifacts; the
+  team's machines are constrained.
+- Keep the person informed of what you found, including problems in real data,
+  rather than working around them silently.
+- Finish with the [handoff template](docs/agent-workflow.md#handoff-template) in the
+  pull request or a handoff doc.
