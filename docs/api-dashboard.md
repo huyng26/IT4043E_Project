@@ -1,10 +1,10 @@
 # API and dashboard design
 
 **Status: P6 code implemented and tested on synthetic data; P6 gate open.**
-`api/` is the FastAPI service and `dashboard/` the React application. Product data
-needs the P5 resolver (`database/serving.py`); until it exists, readiness and
-product routes answer 503. No run against real MongoDB, P5 output or Kubernetes has
-happened yet. Forecast data remains P7.
+`api/` is the FastAPI service and `dashboard/` the React application. Product reads
+use the P5 resolver (`database/serving.py`), and the Forecast tab reads the P7
+forecasts and model metrics endpoints. Integrated checks on real Kubernetes data
+are still part of the P6 acceptance gate.
 
 ## Run it
 
@@ -100,7 +100,8 @@ Details settled during implementation:
 - `source_age_seconds` counts from the PM2.5 hour's end, or from the weather fetch;
   weather rows also have `lead_time_seconds`. Processing lag is null with a reason,
   because resolver rows carry no processing time.
-- Forecast and model-metric routes answer 200 with status `unavailable` and a reason.
+- Forecast and model-metric routes report `unavailable` with a reason when the
+  relevant model, predictions or test metrics are missing.
 - Run mode comes from `experiment_runs` if registered, else from the prepared
   report, else it is null with a reason.
 - Experiment stations come only from the experiment database. Without a catalog
@@ -162,13 +163,22 @@ states, without requiring users to understand Kafka offsets.
 
 ## Forecast view
 
-Show origin, 1–24-hour horizon, prediction, model version, input freshness and
-available quality indicators. Plot observed reference targets only when they have
-actually arrived. Show persistence and chronological error metrics with counts.
-Do not fabricate confidence intervals; add them only after a validated method.
+The Forecast tab displays the selected station's forecast origin, input data
+cutoff, serving model or persistence label, and 24 hourly horizons. The SVG chart
+and the keyboard-scrollable table share the same hour grid. Unpublished hours
+and unavailable predictions leave gaps. Stale predictions remain visible and
+get open markers and a status label. The input cutoff bounds the feature inputs;
+it is not a measurement of how recently the sources reported.
 
-If no model/history is available, explain the missing prerequisite. A fixture
-prediction must be explicitly labeled demo data and cannot satisfy P7.
+The separate Model performance pane reads held-out test MAE, RMSE and sample
+counts by horizon from the model metrics endpoint. Results are for the model
+across stations, not for the selected station alone. MAE gets a side-by-side bar
+only when the model and persistence were scored on the same test targets. A
+metrics error does not hide a forecast that loaded successfully.
+
+Missing models and predictions show the API reason. Demo predictions used by
+tests are synthetic, and P7 acceptance still requires genuine history. The
+forecast chart shows point predictions without an uncertainty band.
 
 ## UI and test acceptance
 
