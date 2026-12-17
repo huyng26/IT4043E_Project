@@ -1,5 +1,5 @@
 # One bounded batch rebuild. Edit the parameters, pause the speed job, delete the
-# previous Job, then `kubectl apply -k deploy/k3s/jobs/batch` (docs/operations.md).
+# previous Job, then `kubectl apply -k deploy/k3s/jobs/batch` (docs/deployment.md#operations).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: urban-air

@@ -335,4 +335,4 @@ archive coverage and a tested replay path; elapsed retention alone is not proof.
 
 Recovery starts from the last committed archive/checkpoint and replays idempotently.
 Document RPO/RTO measurements from actual failures; the two-node system is not HA.
-See [operations](operations.md) and [evaluation](evaluation.md).
+See [operations](deployment.md#operations) and [evaluation](evaluation.md).
