@@ -173,6 +173,7 @@ class MongoRepositoryTests(unittest.TestCase):
         for name in ("urban_air_quality", "urban_air_quality_collector", "custom", "custom_collector"):
             repository = MongoRepository.from_environment(
                 {"MONGO_DATABASE": "custom", "QUALITY_MONGO_DATABASE": name})
+            self.addCleanup(repository.close)
             with self.subTest(name=name), self.assertRaises(Unavailable):
                 repository.run_info(run_id="r")
 

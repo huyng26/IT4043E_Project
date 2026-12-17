@@ -8,6 +8,7 @@ serve clearly labeled synthetic data instead of any database.
 import logging
 import os
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
@@ -96,11 +97,28 @@ def create_app(repository: ProductRepository | None = None, reports: Any = None,
         log.warning("DEMO MODE: serving synthetic data; no database is read")
         repository = DemoRepository(now=clock())
         reports = repository.reports
-    repo: ProductRepository = repository or MongoRepository.from_environment(environ)
+    repo: ProductRepository = repository if repository is not None else MongoRepository({})
     reports = reports or ReportRepository(environ.get("QUALITY_REPORT_DIR"))
 
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        nonlocal repo
+        if repository is not None:
+            yield
+            return
+
+        previous_repo = repo
+        mongo_repo = MongoRepository.from_environment(environ)
+        repo = mongo_repo
+        try:
+            yield
+        finally:
+            repo = previous_repo
+            mongo_repo.close()
+
     app = FastAPI(title="Urban air quality product API", version="1.0.0",
-                  openapi_url="/api/v1/openapi.json", docs_url="/api/docs", redoc_url=None)
+                  openapi_url="/api/v1/openapi.json", docs_url="/api/docs", redoc_url=None,
+                  lifespan=lifespan)
 
     # --- Errors -----------------------------------------------------------
 

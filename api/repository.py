@@ -102,15 +102,17 @@ class MongoRepository:
     demo = False
 
     def __init__(self, databases: Mapping[str, Any], *, reasons: Mapping[str, str] | None = None,
-                 resolver: Any = None):
+                 resolver: Any = None, client: Any = None):
         """``databases`` maps scope to a pymongo-style database.
 
         A missing scope is unavailable for the stated ``reasons``. ``resolver`` is
-        a factory taking a database; by default the P5 resolver.
+        a factory taking a database; by default the P5 resolver. ``client`` is
+        the MongoDB client owned by this repository, when it has one.
         """
         self._databases = dict(databases)
         self._reasons = dict(reasons or {})
         self._resolver = resolver
+        self._client = client
         self._complete_cache: dict[tuple[str, str], tuple[float, list[str] | None]] = {}
         self._cache_lock = threading.Lock()
 
@@ -146,7 +148,12 @@ class MongoRepository:
         databases = {"live": client[live]}
         if experiment:
             databases["experiment"] = client[experiment]
-        return cls(databases, reasons=reasons)
+        return cls(databases, reasons=reasons, client=client)
+
+    def close(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
 
     # --- Plumbing ---------------------------------------------------------
 

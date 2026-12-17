@@ -91,6 +91,9 @@ Use the serving resolver, not arbitrary latest rows from multiple collections.
 them with `python -m api.fixtures` after a deliberate change. The running service
 has `/api/v1/openapi.json` and `/api/docs`.
 
+The live API opens one MongoDB client when the application starts and closes it
+on shutdown. Demo mode uses in-memory data.
+
 A success is `{meta, data, page?}`; an error is `{error: {code, message, details}}`.
 Details settled during implementation:
 

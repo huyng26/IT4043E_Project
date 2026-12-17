@@ -300,6 +300,23 @@ class FailureTests(ApiTestCase):
         self.assertEqual(self.client.post("/api/v1/demo/advance").status_code, 404)
         self.assertFalse(self.get("/api/v1/stations")["meta"]["demo"])
 
+    def test_default_mongo_client_is_owned_by_the_application_lifespan(self):
+        try:
+            import pymongo
+        except ImportError:
+            self.skipTest("pymongo is not installed")
+
+        clients = [mock.MagicMock(), mock.MagicMock()]
+        with mock.patch.object(pymongo, "MongoClient", side_effect=clients) as create_client:
+            app = create_app(environ={}, clock=lambda: NOW)
+            create_client.assert_not_called()
+            for count, mongo_client in enumerate(clients, start=1):
+                with TestClient(app) as client:
+                    self.assertEqual(create_client.call_count, count)
+                    self.assertEqual(client.get("/health/ready").status_code, 200)
+                    mongo_client.close.assert_not_called()
+                mongo_client.close.assert_called_once_with()
+
     def test_demo_mode_labels_every_response(self):
         client = TestClient(create_app(environ={"API_DEMO_MODE": "1"}, clock=lambda: NOW))
         self.assertTrue(client.get("/api/v1/stations?scope=live").json()["meta"]["demo"])
