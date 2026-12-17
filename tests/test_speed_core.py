@@ -61,12 +61,16 @@ class TopicAllowlistTests(unittest.TestCase):
                     if row.startswith("experiment="))
         self.assertEqual(set(line.split('"')[1].split()), set(EXPERIMENT_TOPICS))
 
-    def test_v1_publisher_and_quality_job_are_exact(self):
+    def test_v1_publisher_is_exact(self):
         from streaming.quality_replay import publish_replay
-        from streaming.quality_spark import parser, validate_args
 
         with self.assertRaises(ValueError):
             publish_replay(".", topic="quality_replay_raw_extra")
+
+    @unittest.skipUnless(pymongo is not None, "pymongo is not installed")
+    def test_v1_quality_job_is_exact(self):
+        from streaming.quality_spark import parser, validate_args
+
         args = parser().parse_args(
             ["--run-id", "r", "--database", "exp_db", "--topic", "quality_replay_raw_extra"])
         with self.assertRaises(ValueError):
