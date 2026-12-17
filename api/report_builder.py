@@ -26,7 +26,7 @@ from streaming.quality_paired_evaluation import evaluate_paired
 MAX_SERIES = 120
 MAX_POINTS = 1000
 EXAMPLES = ("numeric_string", "supported_unit_variation", "malformed_payload", "integrity_mismatch",
-            "impossible_value", "missing_value", "correction_to_null")
+            "impossible_value", "missing_value", "correction_to_null", "spike", "flatline")
 
 
 def _replay(path: Path) -> dict[str, Any]:

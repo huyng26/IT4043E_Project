@@ -21,6 +21,7 @@ const CHECKS: Record<string, string> = {
   no_new_logical_events: "No observation was invented",
   corrections_not_revived: "Withdrawn values stay withdrawn",
   omitted_intervals_missing: "Missing hours stay missing",
+  injected_warnings_detected: "Every injected spike and flatline fired its warning",
   no_op_control_equivalent: "Without faults, both runs are equal",
 };
 

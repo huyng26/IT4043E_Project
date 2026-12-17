@@ -644,6 +644,8 @@ class WarningInjectionTests(unittest.TestCase):
             (out / mode / "results.json").write_text(json.dumps(results[mode]))
         built = build_report(out, synthetic=True)
         self.assertEqual(built["injector_version"], INJECTOR_V4_VERSION)
+        example_faults = {item["fault"] for item in built["examples"]}
+        self.assertTrue({"spike", "flatline"} <= example_faults, example_faults)
         pub = public_evaluation(report)
         self.assertNotIn("delivery_id", json.dumps(pub))
 
