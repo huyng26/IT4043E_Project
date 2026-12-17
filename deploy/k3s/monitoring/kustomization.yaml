@@ -1,0 +1,36 @@
+# OPTIONAL monitoring: Prometheus (3 days of data), Grafana with one provisioned dashboard, and
+# four small exporters. It is NOT part of `kubectl apply -k deploy/k3s`; apply it separately
+# when the session has headroom and remove it when it is not needed:
+#   kubectl apply -k deploy/k3s/monitoring        kubectl delete -k deploy/k3s/monitoring
+# Requests are small (about 0.23 vCPU / 0.6 GiB in total; limits about 1.5 GiB), inside the
+# headroom in docs/deployment.md; tests/test_deploy.py reports and bounds them.
+# Prometheus data lives in an emptyDir: a restart or a deallocation forgets it. Keep evidence with
+# deploy/k3s/scripts/collect-evidence.sh and screenshots of the dashboard.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - rbac.yaml
+  - prometheus.yaml
+  - grafana.yaml
+  - exporters.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: urban-air-monitoring
+    includeTemplates: true
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+  - name: grafana-provisioning
+    files:
+      - datasource.yaml
+      - dashboards.yaml
+  - name: grafana-dashboards
+    files:
+      - urban-air.json
+  - name: pipeline-exporter
+    files:
+      - pipeline_exporter.py

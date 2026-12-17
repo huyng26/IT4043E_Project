@@ -1,0 +1,28 @@
+# One-node K3s in Docker for a rehearsal on a machine with at least 16 GiB of RAM.
+#   k3d cluster create --config deploy/local/k3d-config.yaml
+# The node's /data is the host folder ~/urban-air-k3d-data, so the volume directories survive
+# `k3d cluster delete`. Details and the full sequence: deploy/local/README.md
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: urban-air
+servers: 1
+agents: 0
+image: rancher/k3s:v1.34.13-k3s1
+volumes:
+  - volume: ${HOME}/urban-air-k3d-data:/data
+    nodeFilters:
+      - server:0
+options:
+  k3s:
+    nodeLabels:
+      - label: urban-air/node=a
+        nodeFilters:
+          - server:0
+    extraArgs:
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+      - arg: --disable=servicelb
+        nodeFilters:
+          - server:*

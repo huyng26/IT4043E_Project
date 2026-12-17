@@ -23,6 +23,13 @@ from typing import Any
 
 from api.errors import Conflict, NotFound, Unavailable
 from api.quality import matches, sanitize_decision
+from api.repository import (
+    NO_FORECAST,
+    NO_PREDICTIONS,
+    forecast_view,
+    metrics_result,
+    serving_note,
+)
 from models import MeasurementEvent, timestamp
 
 HOUR = timedelta(hours=1)
@@ -45,6 +52,10 @@ class Scope:
     cutoff_id: str | None = None
     rule_version: str = "rules-v2"
     run: dict[str, Any] | None = None
+    # P7: stored prediction documents and model documents (see database.forecasts).
+    # Empty in the demo: no model is published without real history.
+    predictions: list[dict[str, Any]] = field(default_factory=list)
+    models: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class MemoryRepository:
@@ -145,6 +156,35 @@ class MemoryRepository:
         status = "ready" if any(d["deliveries"] for d in domains.values()) else "empty"
         return {"status": status, "generation_id": data.generation_id,
                 "rule_version": data.rule_version, "domains": domains}
+
+    def forecasts(self, *, scope, run_id, station_id, origin, horizon, model):
+        data = self._scope(scope, run_id)
+        served = next((m for m in data.models.values() if m.get("serving")), None)
+        if model is None and served is None:
+            return {"status": "unavailable", "reason": NO_FORECAST, "rows": []}
+        label = model or (served["model_id"] if served["serving_policy"] == "model"
+                          else "persistence:" + served["model_id"])
+        rows = [d for d in data.predictions
+                if d["station_id"] == station_id and d["model_id"] == label]
+        when = origin or max((d["origin"] for d in rows), default=None)
+        rows = sorted((d for d in rows if d["origin"] == when
+                       and (horizon is None or d["horizon_hours"] == horizon)),
+                      key=lambda d: d["horizon_hours"])
+        if not rows:
+            return {"status": "unavailable", "reason": NO_PREDICTIONS, "rows": []}
+        chosen = data.models.get(label.removeprefix("persistence:")) if model else served
+        return {"status": "ready", "reason": serving_note(chosen or {}),
+                "rows": [forecast_view(d) for d in rows]}
+
+    def model_metrics(self, *, model_id, split):
+        stored = [m for d in self.scopes.values() for m in d.models.values()]
+        wanted = model_id.removeprefix("persistence:")
+        for model in stored:
+            if model["model_id"] == wanted:
+                return metrics_result(model, wanted, split)
+        if stored:
+            raise NotFound("unknown model", code="unknown_model")
+        return {"status": "unavailable", "reason": NO_FORECAST, "data": None}
 
     def quality_records(self, *, scope, run_id, domain, kind, reason, rule_version, limit, after):
         data = self._scope(scope, run_id)

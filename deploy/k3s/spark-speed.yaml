@@ -1,5 +1,10 @@
-# The existing live speed job as a client-mode Spark driver. It asks Kubernetes for
-# two executor pods, one per node (config/spark-cluster.conf, executor-template.yaml).
+# The live speed layer (streaming.speed --scope live) as a client-mode Spark driver. It
+# asks Kubernetes for two executor pods, one per node (config/spark-cluster.conf,
+# executor-template.yaml). The query changed from the earlier streaming.spark job, so
+# STREAMING_CHECKPOINT_LOCATION points to the new v2 path
+# (<ARCHIVE_ROOT>/checkpoints/speed/live/live/v2). The old v1 checkpoint is left
+# untouched (it is not deleted; roll back by running streaming.spark against it).
+# Keep STREAMING_CHECKPOINT_LOCATION in sync with LIVE_CHECKPOINT_VERSION in streaming/speed.py.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,7 +28,7 @@ spec:
         - name: driver
           image: urban-air-quality-spark-k8s:local
           imagePullPolicy: Never
-          args: [driver, streaming.spark]
+          args: [driver, streaming.speed, --scope=live]
           env:
             - name: POD_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
@@ -31,7 +36,7 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.name}}
             - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
             - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
-            - {name: STREAMING_CHECKPOINT_LOCATION, value: "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v1"}
+            - {name: STREAMING_CHECKPOINT_LOCATION, value: "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v2"}
           envFrom:
             - configMapRef: {name: app-config}
             - secretRef: {name: mongo-app}
