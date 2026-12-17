@@ -1,0 +1,6 @@
+# Standalone forecast inference (P7.5). Apply deploy/k3s/jobs/ml/params first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
