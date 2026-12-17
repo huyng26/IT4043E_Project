@@ -104,8 +104,9 @@ def validate_args(args, environ=None):
     check_experiment_database(args.database, environ)
     if args.rule_version not in SUPPORTED_RULE_VERSIONS:
         raise ValueError(f"unsupported rule version: {args.rule_version}")
-    if not args.topic.startswith(REPLAY_TOPIC):
-        raise ValueError(f"the quality job only reads {REPLAY_TOPIC}* topics")
+    # Exact match, like the dispatcher; wrapper v2 topics belong to streaming.speed.
+    if args.topic != REPLAY_TOPIC:
+        raise ValueError(f"the quality job only reads {REPLAY_TOPIC} (wrapper v1)")
     if not args.run_id.strip() or "/" in args.run_id:
         raise ValueError("run_id must be a nonempty name without '/'")
     if args.trigger_seconds < 1 or args.max_offsets_per_trigger < 1:

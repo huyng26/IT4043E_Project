@@ -29,7 +29,7 @@ from streaming.quality.contracts import (
     validate_wrapper,
 )
 from streaming.quality.contracts_v2 import (
-    PAIRED_TOPICS,
+    EXPERIMENT_TOPICS,
     TOPIC_DOMAINS,
     decode_wrapper_v2_payload,
 )
@@ -43,7 +43,6 @@ PRODUCT_SCHEMA_VERSION = 1
 RULE_VERSIONS = (RULES_V1, RULES_V2)
 DATASETS = ("live", "experiment")
 LIVE_RUN_ID = "live"
-EXPERIMENT_TOPICS = (REPLAY_TOPIC, *PAIRED_TOPICS)
 IDENTITY_FIELDS = ("topic", "topic_epoch", "partition", "offset")
 # An observation with these flags does not describe one PM2.5 station-hour.
 NOT_HOURLY_FLAGS = frozenset({"unsupported_pollutant", "unsupported_reporting_period"})
