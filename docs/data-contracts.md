@@ -433,15 +433,22 @@ The experiment `stations`/`station_weather` rows written for the API are minimal
 insert-only (stationary, `pm25`; names and coordinates null). Facts are not counters:
 every count in a product is recomputed from the stored unique facts.
 
-### Target product collections — P7 and later
+### Forecast collections — implemented in P7 (`FORECAST_SCHEMA_VERSION = 1`)
 
-Names below are proposed and require validators, index tests and migrations.
+`database/forecasts.py` (`initialize_forecasts`) creates these collections with strict
+validators and indexes, isolated per scope (`live` vs. `experiment`) in their respective
+databases.
+
+| Collection | Scope | Unique key | Required state |
+| --- | --- | --- | --- |
+| `models` | both | `model_id` | Immutable model card, artifact path, split/feature lineage, per-horizon metrics, promotion outcome and `serving` flag |
+| `predictions` | both | `(scope, run_id, station_id, origin, horizon_hours, model_id)` | Prediction (`prediction_ug_m3`), `valid_time`, `input_cutoff` and `quality_status` (`ok`/`degraded`/`unavailable`) |
+
+### Target product collections — optional future
 
 | Collection | Proposed unique key | Required state |
 | --- | --- | --- |
-| `models` | Model version | Artifact reference, split/feature lineage and metrics |
-| `predictions` | Scope/run/station/origin/horizon/model | Prediction, input cutoff and quality status |
-| `graph_results` | Graph version + entity ID | Optional P9 output |
+| `graph_results` | Graph version + entity ID | Optional P9 Mongo mirror (currently written as Parquet + `summary.json` under `graph/<graph_version>/`) |
 
 Every product has its own schema version. Do not simply change the source schema
 v2 marker because derived products were added. Exact compound indexes follow

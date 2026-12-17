@@ -373,7 +373,7 @@ class ManifestTests(unittest.TestCase):
                     if "secretRef" in source:
                         holders.setdefault(source["secretRef"]["name"], set()).add(name)
         self.assertEqual(holders["mongo-admin"], {"mongodb"})
-        self.assertEqual(holders["mongo-reader"], {"api"})
+        self.assertEqual(holders["mongo-reader"], {"api", "station-graph"})
         self.assertEqual(holders["openaq"], {"collector"})
         for role in self.kind("Role"):
             for rule in role["rules"]:
@@ -451,8 +451,11 @@ class InfrastructureTextTests(unittest.TestCase):
 
     def test_hdfs_layout_is_created_once_and_events_are_logged_to_it(self):
         script = (CONFIG / "init-hdfs.sh").read_text()
-        for name in ("spark-events", "features", "models", "bench", "graph", "diagnostics", "checkpoints"):
-            self.assertRegex(script, rf"\b{name}\b")
+        for name in (
+            "spark-events", "features", "models", "context", "bench", "graph",
+            "diagnostics", "checkpoints", "checkpoints/speed", "checkpoints/diagnostics",
+        ):
+            self.assertRegex(script, rf"\b{re.escape(name)}\b")
         self.assertIn("hdfs dfs -mkdir -p", script)
         history = (K3S / "spark-history.yaml").read_text()
         for name in ("spark-cluster.conf", "spark-local.conf"):
