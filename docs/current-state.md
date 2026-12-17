@@ -10,7 +10,7 @@ have run on Azure yet.
 
 | Area | Existing code | Remaining work |
 | --- | --- | --- |
-| Collection | `collectors/`: OpenAQ global discovery/latest/detail/history; independent Open-Meteo polling | Bounded profile (P1.1/P1.2), real multisource snapshot, coverage proof |
+| Collection | `collectors/`: OpenAQ global collection, independent Open-Meteo polling, and opt-in bounded PM2.5 history with mapped weather (P1.1) | VM validation, real multisource snapshot and coverage (P1.2) |
 | Snapshot tooling | `collectors/snapshot.py`: strict multisource export/import, file/payload hashes, catalog/mapping and availability provenance | Real bounded inputs, coverage/forecast feasibility, archive-cutoff adapter |
 | Reliability | Durable jobs, leases, API budgets, captured responses, cursors, ACK-driven outbox | Automated Kubernetes recovery evidence |
 | Measurement semantics | `streaming/measurements.py`: observation/revision IDs, unit conversion, revision selection, local hourly means | Catalog eligibility on real data |
@@ -120,6 +120,6 @@ Verification for the P5 batch/serving code on 2026-12-07: synthetic archives onl
 local[2] Spark and a disposable MongoDB. See the
 [P5 handoff](evidence/p5-batch-serving-handoff.md). The P5 gate stays open.
 
-Next: P1.1 bounded acquisition, P1.2/P1.6 coverage and forecast feasibility, then
-P1.5 wrapper-v2 dispatch and the paired-quality work in P2 of the
-[phase plan](implementation-plan.md). The full P1 gate remains open.
+Next for P1: run the bounded profile on the VM, freeze the real-source inputs,
+and measure coverage and forecast feasibility (P1.2/P1.6). The full P1 gate
+remains open. See the [phase plan](implementation-plan.md).

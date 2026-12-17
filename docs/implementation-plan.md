@@ -73,13 +73,12 @@ weather support or batch processing.
 
 ## P1 — Bounded collection and frozen multisource data
 
-**Implementation progress:** `collectors/snapshot.py` implements the local
-P1.3/P1.4 export/import slice with synthetic both-domain contract fixtures.
-It consumes frozen outbox objects/captured envelope bytes and validates hashes,
-catalog/mapping completeness and availability provenance. No real-data snapshot,
-bounded collector profile, measured coverage, archive-cutoff adapter or wrapper v2
-is claimed. See [collection guide](collectors.md#frozen-multisource-snapshots--p13p14)
-for tested commands. P1 acceptance remains pending those gates.
+**Implementation progress:** P1.1 has an opt-in bounded collection command,
+validated with scripted provider responses and in-memory collector storage.
+`collectors/snapshot.py` implements local P1.3/P1.4 export and import for frozen
+outbox objects or captured envelope bytes. The remaining checks include a
+real-data snapshot, measured coverage, forecast feasibility and archive-cutoff
+export. See the [collection guide](collectors.md#bounded-collection-profile-p11).
 
 **Depends on:** P0. **Reuse:** adapters, jobs, outbox, captured-response recovery,
 catalog, source storage and regeneration tooling.

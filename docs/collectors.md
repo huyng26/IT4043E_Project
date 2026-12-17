@@ -1,10 +1,11 @@
 # Collection and source operation
 
 **Implemented:** global OpenAQ collection and independent Open-Meteo polling.
+**Implemented P1.1 tooling:** an explicit station and history profile for bounded
+PM2.5 collection and its mapped weather locations.
 **Implemented P1.3/P1.4 tooling:** bounded, deterministic multisource snapshot
 export/import from frozen outbox objects or captured envelope bytes.
-**Target P1:** a bounded deployment profile and a verified real-source snapshot.
-The current `scope: global` configuration does not yet implement a station cap.
+**Remaining P1 evidence:** a verified real-source snapshot and measured coverage.
 
 ## Ownership and flow
 
@@ -62,6 +63,7 @@ facts. A custom `--config PATH` precedes the subcommand.
 | `poll --source all --max-jobs 10` | Bounded job execution pass |
 | `run --source all --publish` | Continuous scheduler and publisher |
 | `backfill --start ... --end ...` | Queue fixed historical windows |
+| `collect-bounded --profile PATH` | Stage a fixed PM2.5 selection and fetch weather for its stations |
 | `publish --limit 1000` | Drain a bounded number of pending outbox rows |
 | `recover` | Restage incomplete captured responses |
 | `migrate` | Queue legacy data through Kafka; does not delete old data |
@@ -196,11 +198,45 @@ issue times. Catalog cadence can remain unknown; these tools neither infer full
 coverage nor decide forecasting feasibility. Rules-v1 and wrapper-v1 remain
 unchanged; do not pass the new `records.jsonl` directly to the legacy PM2.5 builder.
 
-## Target bounded profile and real-data acceptance
+## Bounded collection profile (P1.1)
 
-P1 adds validated selected station/sensor IDs, stationary eligibility, PM2.5
-period/unit policy, history bounds and weather mapping selection while preserving
-the global mode. Report excluded/backlogged stations and incomplete coverage.
+Copy `config/collectors-bounded.example.json` and replace its example IDs and dates.
+Set `start` and `end` on UTC hour boundaries. The history width must fit within
+`openaq.history_days` from the collector settings. Each entry names one OpenAQ
+station and at least one of its sensors, using IDs such as `openaq:7`. Duplicate
+station and sensor IDs are rejected before opening storage.
+
+On the VM, run the following with `OPENAQ_API_KEY`, the collector database and
+weather settings configured:
+
+```sh
+.venv/bin/python -m collectors collect-bounded --profile path/to/profile.json
+```
+
+The command fetches the named stations directly. It collects only selected PM2.5
+sensors at confirmed stationary sites, with supported mass units and one-hour
+periods fully inside the requested window. Rejected rows retain the original
+payload and a reason. Nulls, negative readings and source flags still reach the
+existing quality stage. Station metadata retains the provider's full catalog
+payload. Global discovery and the global scheduler keep their existing behavior.
+
+The command stages catalog entries and data into the collector outbox. A bounded
+OpenAQ cursor advances after all pages in each time window have been staged.
+Re-running the same station, sensor and history selection resumes from the
+completed window. Use the existing `publish` command when ready to send staged
+entries to Kafka. For an isolated rehearsal, set a separate
+`MONGO_COLLECTOR_DATABASE` before collection and publication.
+
+The JSON report lists selected sensors, exclusions, and backlogged station,
+sensor or weather work. Row and window counts describe the current invocation.
+Exit code 1 with `status: partial` indicates an excluded or backlogged part of the
+profile. A completed request can return zero records, so use the actual periods
+for coverage. Weather uses the configured Open-Meteo past and forecast days at
+the selected stations' coordinate grids. Shared grids are fetched once per run.
+The report records fetch time and how many weather hours overlap the requested
+PM2.5 window. Weather coverage for the full PM2.5 window is assessed separately.
+
+## Real-data acceptance
 
 Freeze both domains, catalog/cadence and mapping versions using
 [data contracts](data-contracts.md). Before HDFS exists, export captured/outbox
@@ -209,6 +245,14 @@ Do not backdate historical weather availability or assume that a 90-day setting
 yielded 90 usable days.
 
 ## Verification
+
+P1.1 local verification on 2026-12-18 covered the exact request selection,
+station and sensor eligibility, shared weather mappings, and retries from the
+last completed history window. The focused collector and contract suite passed
+41 tests. The full suite with collector, API and deploy extras passed 621 tests
+with 35 skips. Strict replay passed with the standard library. The P1.1 tests
+used scripted provider responses and in-memory collector storage. VM deployment,
+actual source coverage, and publication to Kafka remain to be verified.
 
 Run unit/contract tests with `.venv/bin/python -m unittest discover -s tests -v`.
 Many tests use fakes; existing environment toggles do not establish real-service
