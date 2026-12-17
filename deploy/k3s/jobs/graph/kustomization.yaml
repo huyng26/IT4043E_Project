@@ -1,0 +1,28 @@
+# Station graph (P9): vertices, edges, components, PageRank, triangles ->
+# $ARCHIVE_ROOT/graph/$GRAPH_VERSION/ with summary.json. Correlation is not pollution transport.
+# Distance-only: leave MEASUREMENTS/TRAIN_* empty. With correlations: point MEASUREMENTS at a
+# pm25_hourly Parquet directory (a batch output) and give a *training* window.
+# Pause spark-speed first:
+#   deploy/k3s/scripts/run-job.sh graph --pause-speed
+# Or manually:
+#   kubectl -n urban-air delete job station-graph --ignore-not-found
+#   kubectl apply -k deploy/k3s/jobs/graph
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: urban-air
+resources:
+  - job.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: station-graph-params
+    literals:
+      - GRAPH_VERSION=REPLACE-ME
+      - STATIONS=mongo # or a Parquet/JSON path with station_id, latitude, longitude, country_code, locality
+      - MEASUREMENTS=
+      - TRAIN_START=
+      - TRAIN_END=
+      - MAX_KM=25
+      - MIN_PAIRS=48
+      - MIN_CORRELATION=
+      - LABEL=live # benchmark for the synthetic workload
