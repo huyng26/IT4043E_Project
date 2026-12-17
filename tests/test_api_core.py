@@ -265,6 +265,28 @@ class MongoRepositoryTests(unittest.TestCase):
         self.assertEqual([r["station_id"] for r in second["rows"]], ["openaq:3"])
         self.assertIsNone(second["next_after"])
 
+    def test_catalog_keeps_stations_with_pm25_and_no_weather(self):
+        database = FakeDatabase(
+            stations=[station("openaq:1"), station("openaq:2"), station("openaq:3")],
+            speed_facts=[
+                {"scope": "live", "run_id": "live", "domain": "pm25", "entity_id": "openaq:1"},
+                {"scope": "live", "run_id": "live", "domain": "weather", "entity_id": "grid"},
+            ],
+            active_generations=[{"scope": "live", "run_id": "live", "generation_id": "current"}],
+            batch_hourly_views=[{"generation_id": "current", "station_id": "openaq:2"},
+                                {"generation_id": "older", "station_id": "openaq:3"}],
+            station_weather=[{"_id": "openaq:1", "weather_location_id": "grid"}],
+        )
+        repository = MongoRepository({"live": database})
+        filters = {"scope": "live", "run_id": None, "country": "VN", "query": None, "limit": 1}
+        first = repository.stations(**filters, after=None)
+        self.assertEqual(first["next_after"], "openaq:1")
+        self.assertEqual(first["rows"][0]["weather_location_id"], "grid")
+        second = repository.stations(**filters, after=first["next_after"])
+        self.assertEqual([row["station_id"] for row in second["rows"]], ["openaq:2"])
+        self.assertIsNone(second["rows"][0]["weather_location_id"])
+        self.assertIsNone(second["next_after"])
+
     def test_unknown_station(self):
         repository = MongoRepository({"live": FakeDatabase(), "experiment": FakeDatabase()})
         with self.assertRaises(NotFound):

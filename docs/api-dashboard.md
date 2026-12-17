@@ -111,6 +111,8 @@ Details settled during implementation:
   report, else it is null with a reason.
 - Experiment stations come only from the experiment database. Without a catalog
   there, the list is empty and the dashboard cannot pick a station.
+- Eligible PM2.5 stations appear in the catalog even when weather observations
+  or a weather location mapping are missing.
 - Quality records omit delivery IDs, because paired delivery IDs contain the
   planned role, which is an evaluator label. Live records are stream rejections.
 
