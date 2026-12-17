@@ -151,6 +151,14 @@ class CursorTests(ApiTestCase):
 
 
 class SemanticsTests(ApiTestCase):
+    def test_demo_station_query_matches_city_with_country_filter(self):
+        station = self.repository.scopes[None].stations[0]
+        station["locality"] = "West Lake"
+        url = "/api/v1/stations"
+        matching = self.get(url, query="west l", country=station["country_code"])["data"]
+        self.assertEqual([row["station_id"] for row in matching], [station["station_id"]])
+        self.assertEqual(self.get(url, query="west l", country="JP")["data"], [])
+
     def test_null_correction_and_provenance(self):
         def row():
             body = self.get(HISTORY, **WINDOW)

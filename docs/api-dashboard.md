@@ -76,7 +76,7 @@ Use the serving resolver, not arbitrary latest rows from multiple collections.
 | --- | --- | --- |
 | `GET /health/live` | Process health | No external dependency claim |
 | `GET /health/ready` | Required dependency/state readiness | Degraded/unavailable reasons, sanitized |
-| `GET /api/v1/stations` | Bounded eligible catalog | Country/station filters, cursor |
+| `GET /api/v1/stations` | Bounded eligible catalog | Country, station name, city or exact station ID, cursor |
 | `GET /api/v1/stations/{id}/latest` | Latest detailed/product status | Distinguish latest observation from latest usable |
 | `GET /api/v1/stations/{id}/history` | Reconciled hourly history | UTC start/end, cursor, per-row provenance |
 | `GET /api/v1/weather` | Weather variables/vintages | Location/model/valid window/availability cutoff |

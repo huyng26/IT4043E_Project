@@ -80,10 +80,12 @@ class MemoryRepository:
         return self.scopes[run_id].run if run_id in self.scopes else None
 
     def stations(self, *, scope, run_id, country, query, limit, after):
+        term = (query or "").lower()
         rows = [
             s for s in sorted(self._scope(scope, run_id).stations, key=lambda s: s["station_id"])
             if (not country or s["country_code"] == country)
-            and (not query or query.lower() in (s["name"] or "").lower() or query == s["station_id"])
+            and (not term or query == s["station_id"]
+                 or any(term in (s.get(field) or "").lower() for field in ("name", "locality")))
         ]
         rows, following = _page(rows, after, limit, "station_id")
         return {"status": "ready" if rows else "empty",

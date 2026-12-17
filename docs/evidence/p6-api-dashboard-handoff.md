@@ -51,6 +51,16 @@ Both images were built. In isolated memory-limited containers, the dashboard ser
 pages and proxied to a demo API, and an API without MongoDB answered 503 on
 readiness. Each view was checked in demo mode, in a browser.
 
+### API reliability follow-up (2026-12-17)
+
+Regression tests cover MongoDB client startup and shutdown, invalid database
+names, PM2.5 stations without weather, and city searches in demo mode. Python
+with the collector, API, and deploy extras passed 614 tests with 35 skips.
+Strict replay, the dashboard type check and build, and all 28 dashboard tests
+passed. A smoke check with the PyMongo driver confirmed that an invalid database
+name returns a readiness error while the process stays live. These checks ran
+without a MongoDB deployment.
+
 ## Evidence paths
 
 Screenshots, ignored by git: `data/outputs/evidence/p6/*.png`.
