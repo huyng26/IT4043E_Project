@@ -31,6 +31,9 @@ configMapGenerator:
   - name: grafana-dashboards
     files:
       - urban-air.json
+      - urban-air-host-storage.json
+      - urban-air-pods.json
+      - urban-air-spark-streaming.json
   - name: pipeline-exporter
     files:
       - pipeline_exporter.py

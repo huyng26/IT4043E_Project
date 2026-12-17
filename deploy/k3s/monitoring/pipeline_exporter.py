@@ -6,18 +6,26 @@
     urban_air_mongo_documents{database,collection}   estimated documents per collection
     urban_air_dirty_keys                             product keys waiting for recomputation
     urban_air_speed_batches_latest_timestamp_seconds creation time of the newest speed_batches document
+    urban_air_hdfs_*                                 HDFS capacity, blocks, files, DataNodes, safe mode
+    urban_air_mongo_{data,storage,index}_bytes       MongoDB storage sizes per database
+    urban_air_{cities,stations,models,predictions}_total / _stations_with_latest / _stream_rejections_total
+    urban_air_latest_measurements_by_parameter       live latest measurement count per pollutant
+    urban_air_latest_{event,collected}_timestamp_seconds freshness of latest_measurements
+    urban_air_collector_{outbox_pending,jobs}        collector queue and job health
+    urban_air_api_budget_{requests,blocked_seconds}  provider rate-budget state
     urban_air_exporter_source_up{source}             1 when that source answered
 
-Grafana subtracts these from kafka-exporter's ``kafka_topic_partition_current_offset`` to draw
+Grafana subtracts offsets from kafka-exporter's ``kafka_topic_partition_current_offset`` to draw
 lag. Spark Structured Streaming and the archiver do not commit offsets to Kafka consumer
 groups, so their positions come from HDFS: the speed query's checkpoint (``offsets/<n>`` of the
 newest completed batch) and the archiver's newest manifest, both through WebHDFS. Read-only:
-it uses the mongo-reader credentials and only issues GET requests.
+it uses the mongo-reader credentials and only issues GET/read queries.
 
 The two parsing functions mirror deploy/k3s/scripts/offset_lag.py (a ConfigMap cannot include
 files from outside its kustomization); tests/test_deploy.py checks that they agree.
 """
 
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -72,11 +80,25 @@ def sample(name, value, **labels):
     return f"{name}{{{pairs}}} {value}" if pairs else f"{name} {value}"
 
 
+def _utc_seconds(value):
+    if not isinstance(value, datetime):
+        return None
+    aware = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return int(aware.timestamp())
+
+
 def webhdfs(path, operation, **params):
     query = urllib.parse.urlencode({"op": operation, **params})
     url = f"{WEBHDFS}/webhdfs/v1{urllib.parse.quote(path)}?{query}"
     with urllib.request.urlopen(url, timeout=10) as response:  # follows the DataNode redirect
         return response.read().decode("utf-8")
+
+
+def _jmx_bean(name):
+    url = f"{WEBHDFS}/jmx?{urllib.parse.urlencode({'qry': f'Hadoop:service=NameNode,name={name}'})}"
+    with urllib.request.urlopen(url, timeout=10) as response:
+        beans = json.loads(response.read().decode("utf-8")).get("beans", [])
+    return beans[0] if beans else {}
 
 
 def newest(directory, pattern):
@@ -96,25 +118,126 @@ def speed_positions():
     return parse_checkpoint_offsets(webhdfs(f"{SPEED_CHECKPOINT}/offsets/{name}", "OPEN")) if name else {}
 
 
+def hdfs_lines():
+    state = _jmx_bean("FSNamesystemState")
+    fs = _jmx_bean("FSNamesystem")
+    if not state and not fs:
+        raise ValueError("empty HDFS JMX response")
+    lines = []
+    for key, metric in (
+        ("CapacityTotal", "urban_air_hdfs_capacity_total_bytes"),
+        ("CapacityUsed", "urban_air_hdfs_capacity_used_bytes"),
+        ("CapacityRemaining", "urban_air_hdfs_capacity_remaining_bytes"),
+        ("BlocksTotal", "urban_air_hdfs_blocks_total"),
+        ("UnderReplicatedBlocks", "urban_air_hdfs_under_replicated_blocks"),
+        ("FilesTotal", "urban_air_hdfs_files_total"),
+    ):
+        val = state.get(key) if state.get(key) is not None else fs.get(key)
+        if val is not None:
+            lines.append(sample(metric, int(val)))
+    missing = fs.get("MissingBlocks")
+    lines.append(sample("urban_air_hdfs_missing_blocks", int(missing) if missing is not None else 0))
+    live_dn = state.get("NumLiveDataNodes")
+    dead_dn = state.get("NumDeadDataNodes")
+    if live_dn is not None:
+        lines.append(sample("urban_air_hdfs_datanodes", int(live_dn), state="live"))
+    if dead_dn is not None:
+        lines.append(sample("urban_air_hdfs_datanodes", int(dead_dn), state="dead"))
+    fs_state = state.get("FSState") or fs.get("FSState")
+    if fs_state is not None:
+        lines.append(sample("urban_air_hdfs_safe_mode", 0 if fs_state == "Operational" else 1))
+    return lines
+
+
 def mongo_lines():
     from pymongo import MongoClient
 
     client = MongoClient(os.environ["MONGO_URI"], serverSelectionTimeoutMS=5000)
     try:
         lines = []
+        collections_by_db = {}
         for database_name in DATABASES:
             database = client[database_name]
-            for collection in sorted(database.list_collection_names()):
+            names = sorted(database.list_collection_names())
+            collections_by_db[database_name] = set(names)
+            for collection in names:
                 count = database[collection].estimated_document_count()
                 lines.append(sample("urban_air_mongo_documents", count, database=database_name, collection=collection))
-        live = client[DATABASES[0]]
-        dirty = live["key_dependencies"].count_documents({"dirty": True}, maxTimeMS=15000)
-        lines.append(sample("urban_air_dirty_keys", dirty))
-        if "speed_batches" in live.list_collection_names():
+            try:
+                stats = database.command("dbStats", maxTimeMS=10000)
+                for field, metric in (
+                    ("dataSize", "urban_air_mongo_data_bytes"),
+                    ("storageSize", "urban_air_mongo_storage_bytes"),
+                    ("indexSize", "urban_air_mongo_index_bytes"),
+                ):
+                    if stats.get(field) is not None:
+                        lines.append(sample(metric, int(stats[field]), database=database_name))
+            except Exception:  # noqa: BLE001
+                pass
+
+        live_name = DATABASES[0]
+        live = client[live_name]
+        live_cols = collections_by_db.get(live_name, set())
+        if "key_dependencies" in live_cols:
+            dirty = live["key_dependencies"].count_documents({"dirty": True}, maxTimeMS=15000)
+            lines.append(sample("urban_air_dirty_keys", dirty))
+        if "speed_batches" in live_cols:
             latest = live["speed_batches"].find_one(sort=[("_id", -1)])
             stamp = getattr(latest.get("_id") if latest else None, "generation_time", None)
             if stamp:
                 lines.append(sample("urban_air_speed_batches_latest_timestamp_seconds", int(stamp.timestamp())))
+        for col, metric in (
+            ("cities", "urban_air_cities_total"),
+            ("stations", "urban_air_stations_total"),
+            ("stream_rejections", "urban_air_stream_rejections_total"),
+            ("models", "urban_air_models_total"),
+            ("predictions", "urban_air_predictions_total"),
+        ):
+            if col in live_cols:
+                lines.append(sample(metric, live[col].estimated_document_count()))
+        if "latest_measurements" in live_cols:
+            latest_col = live["latest_measurements"]
+            lines.append(sample(
+                "urban_air_stations_with_latest",
+                len(latest_col.distinct("station_id", maxTimeMS=10000)),
+            ))
+            for row in latest_col.aggregate(
+                [{"$group": {"_id": "$parameter", "n": {"$sum": 1}}}, {"$sort": {"n": -1}}, {"$limit": 20}],
+                maxTimeMS=10000,
+            ):
+                param = row.get("_id")
+                if param:
+                    lines.append(sample("urban_air_latest_measurements_by_parameter", int(row["n"]), parameter=param))
+            newest_event = latest_col.find_one(sort=[("period_end", -1)], projection={"period_end": 1}, max_time_ms=10000)
+            ts_event = _utc_seconds(newest_event.get("period_end") if newest_event else None)
+            if ts_event is not None:
+                lines.append(sample("urban_air_latest_event_timestamp_seconds", ts_event))
+            newest_coll = latest_col.find_one(sort=[("collected_at", -1)], projection={"collected_at": 1}, max_time_ms=10000)
+            ts_coll = _utc_seconds(newest_coll.get("collected_at") if newest_coll else None)
+            if ts_coll is not None:
+                lines.append(sample("urban_air_latest_collected_timestamp_seconds", ts_coll))
+
+        coll_name = DATABASES[1]
+        collector_db = client[coll_name]
+        coll_cols = collections_by_db.get(coll_name, set())
+        if "collector_outbox" in coll_cols:
+            lines.append(sample("urban_air_collector_outbox_pending", collector_db["collector_outbox"].estimated_document_count()))
+        if "collector_jobs" in coll_cols:
+            for row in collector_db["collector_jobs"].aggregate(
+                [{"$group": {"_id": {"kind": "$kind", "err": {"$ne": ["$last_error", None]}}, "n": {"$sum": 1}}}],
+                maxTimeMS=10000,
+            ):
+                ident = row.get("_id") or {}
+                kind = ident.get("kind") or "unknown"
+                state = "error" if ident.get("err") else "ok"
+                lines.append(sample("urban_air_collector_jobs", int(row["n"]), kind=kind, state=state))
+        if "api_budgets" in coll_cols:
+            now_ts = time.time()
+            for doc in collector_db["api_budgets"].find({}, {"blocked_until": 1, "requests": 1}, max_time_ms=10000):
+                provider = str(doc.get("_id", "unknown")).split(":")[0]
+                lines.append(sample("urban_air_api_budget_requests", len(doc.get("requests") or []), provider=provider))
+                blocked_ts = _utc_seconds(doc.get("blocked_until")) or 0
+                lines.append(sample("urban_air_api_budget_blocked_seconds", max(0, int(blocked_ts - now_ts)), provider=provider))
         return lines
     finally:
         client.close()
@@ -132,6 +255,11 @@ def collect():
             lines.append(sample("urban_air_exporter_source_up", 1, source=source))
         except (urllib.error.URLError, OSError, ValueError, KeyError):
             lines.append(sample("urban_air_exporter_source_up", 0, source=source))
+    try:
+        lines += hdfs_lines()
+        lines.append(sample("urban_air_exporter_source_up", 1, source="hdfs"))
+    except (urllib.error.URLError, OSError, ValueError, KeyError):
+        lines.append(sample("urban_air_exporter_source_up", 0, source="hdfs"))
     try:
         lines += mongo_lines()
         lines.append(sample("urban_air_exporter_source_up", 1, source="mongo"))
