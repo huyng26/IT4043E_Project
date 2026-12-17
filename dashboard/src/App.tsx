@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getJson, url, useApi } from "./api";
-import { ZoneContext, type Zone } from "./format";
+import { nationName, ZoneContext, type Zone } from "./format";
 import type { ComparisonSummary, Reply, Station } from "./types";
-import { Notice, Select } from "./ui";
+import { Notice, Select, StationPicker } from "./ui";
 import { Comparison } from "./views/Comparison";
 import { Forecast } from "./views/Forecast";
 import { Monitoring } from "./views/Monitoring";
@@ -47,6 +47,7 @@ export function App() {
   const [view, setView] = useState(currentView);
   const [zone, setZone] = usePreference("zone", "UTC");
   const [source, setSource] = useState("live");
+  const [nation, setNation] = useState("");
   const [stationId, setStationId] = useState("");
   const [days, setDays] = useState(3);
   const [refresh, setRefresh] = useState(0);
@@ -70,7 +71,24 @@ export function App() {
   const comparisons = useApi<Reply<ComparisonSummary[]>>("/api/v1/comparisons", refresh);
   const stations = useApi<Reply<Station[]>>(url("/api/v1/stations", { scope, run_id: runId, limit: 1000 }), refresh);
   const catalog = stations.data?.data ?? [];
-  const station = catalog.find((s) => s.station_id === stationId) ?? catalog[0] ?? null;
+  const nationOptions = useMemo<[string, string][]>(() => {
+    const counts = new Map<string, number>();
+    for (const s of catalog) {
+      const code = s.country_code?.trim().toUpperCase();
+      if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    const sorted = [...counts.entries()].sort((a, b) => nationName(a[0]).localeCompare(nationName(b[0])));
+    return [
+      ["", `All nations (${catalog.length})`],
+      ...sorted.map(([code, count]): [string, string] => {
+        const full = nationName(code);
+        return [code, `${full && full !== code ? `${full} (${code})` : code} · ${count}`];
+      }),
+    ];
+  }, [catalog]);
+  const visibleCatalog = nation ? catalog.filter((s) => s.country_code?.toUpperCase() === nation) : catalog;
+  const activeCatalog = visibleCatalog.length ? visibleCatalog : catalog;
+  const station = activeCatalog.find((s) => s.station_id === stationId) ?? activeCatalog[0] ?? null;
   const demo = stations.data?.meta.demo || comparisons.data?.meta.demo || false;
 
   const sources: [string, string][] = [["live", "Live data"]];
@@ -105,9 +123,11 @@ export function App() {
         {view !== "comparison" && (
           <form className="filters" aria-label="Filters" onSubmit={(event) => event.preventDefault()}>
             <Select name="Data" value={source} onChange={setSource} options={sources} />
-            {needsStation && catalog.length > 0 && (
-              <Select name="Station" value={station?.station_id ?? ""} onChange={setStationId}
-                options={catalog.map((s) => [s.station_id, s.name ?? s.station_id])} />
+            {needsStation && nationOptions.length > 1 && (
+              <Select name="Nation" value={nation && nationOptions.some(([k]) => k === nation) ? nation : ""} onChange={setNation} options={nationOptions} />
+            )}
+            {needsStation && activeCatalog.length > 0 && (
+              <StationPicker stations={activeCatalog} value={station} onChange={setStationId} />
             )}
             {view === "monitoring" && (
               <Select name="Period" value={String(days)} onChange={(value) => setDays(Number(value))}

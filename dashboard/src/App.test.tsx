@@ -108,6 +108,21 @@ describe("monitoring", () => {
     open("monitoring");
     expect(await screen.findByText("No observations in this period")).toBeTruthy();
   });
+
+  it("maps stations with city and nation and filters via searchable combobox", async () => {
+    open("monitoring");
+    const box = await screen.findByRole("combobox", { name: "Station" });
+    expect((box as HTMLInputElement).value).toContain("Demo, Vietnam (VN)");
+    await userEvent.click(box);
+    await userEvent.type(box, "Riverside");
+    const listbox = screen.getByRole("listbox", { name: "Matching stations" });
+    const options = within(listbox).getAllByRole("option");
+    expect(options).toHaveLength(1);
+    expect(options[0].textContent).toContain("Demo Riverside");
+    expect(options[0].textContent).toContain("Demo, Vietnam (VN)");
+    await userEvent.click(options[0]);
+    expect((box as HTMLInputElement).value).toContain("Demo Riverside · Demo, Vietnam (VN)");
+  });
 });
 
 describe("comparison", () => {

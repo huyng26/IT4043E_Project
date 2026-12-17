@@ -8,6 +8,8 @@ experiment database name must pass ``check_experiment_database``.
 
 import json
 import os
+import threading
+import time
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Protocol
@@ -109,6 +111,8 @@ class MongoRepository:
         self._databases = dict(databases)
         self._reasons = dict(reasons or {})
         self._resolver = resolver
+        self._complete_cache: dict[tuple[str, str], tuple[float, list[str] | None]] = {}
+        self._cache_lock = threading.Lock()
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None) -> "MongoRepository":
@@ -206,6 +210,35 @@ class MongoRepository:
         return {key: document.get(key) for key in
                 ("mode", "comparison_id", "snapshot_id", "rule_version")}
 
+    def _stations_with_data(self, database: Any, scope: str, run_id: str | None) -> list[str] | None:
+        effective_run = run_id if scope == "experiment" else "live"
+        cache_key = (scope, effective_run)
+        now_ts = time.monotonic()
+        with self._cache_lock:
+            cached = self._complete_cache.get(cache_key)
+            if cached and now_ts - cached[0] < 30.0:
+                return cached[1]
+        pm_ids = set(database.speed_facts.distinct(
+            "entity_id", {"scope": scope, "run_id": effective_run, "domain": "pm25"}))
+        wx_ids = set(database.speed_facts.distinct(
+            "entity_id", {"scope": scope, "run_id": effective_run, "domain": "weather"}))
+        active = database.active_generations.find_one({"scope": scope, "run_id": effective_run})
+        if active and active.get("generation_id"):
+            gen = active["generation_id"]
+            pm_ids |= set(database.batch_hourly_views.distinct("station_id", {"generation_id": gen}))
+            wx_ids |= set(database.batch_weather_views.distinct("location_id", {"generation_id": gen}))
+        if pm_ids and wx_ids:
+            complete = sorted(row["_id"] for row in database.station_weather.find(
+                {"_id": {"$in": list(pm_ids)}, "weather_location_id": {"$in": list(wx_ids)}}))
+            result: list[str] | None = complete if complete else sorted(pm_ids)
+        elif pm_ids:
+            result = sorted(pm_ids)
+        else:
+            result = None
+        with self._cache_lock:
+            self._complete_cache[cache_key] = (time.monotonic(), result)
+        return result
+
     def stations(self, *, scope, run_id, country, query, limit, after):
         database = self._db(scope)
         criteria: dict[str, Any] = {
@@ -221,11 +254,18 @@ class MongoRepository:
                 {"locality": {"$regex": re.escape(query), "$options": "i"}},
                 {"_id": query},
             ]
-        if after is not None:
-            criteria["_id"] = {"$gt": after}
 
         def read():
-            rows = list(database.stations.find(criteria).sort("_id", 1).limit(limit + 1))
+            allowed = self._stations_with_data(database, scope, run_id)
+            query_criteria = dict(criteria)
+            id_filter: dict[str, Any] = {}
+            if allowed is not None:
+                id_filter["$in"] = allowed
+            if after is not None:
+                id_filter["$gt"] = after
+            if id_filter:
+                query_criteria["_id"] = id_filter
+            rows = list(database.stations.find(query_criteria).sort("_id", 1).limit(limit + 1))
             ids = [row["_id"] for row in rows[:limit]]
             mapped = {row["_id"]: row.get("weather_location_id")
                       for row in database.station_weather.find({"_id": {"$in": ids}})}

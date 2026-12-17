@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { Station } from "./types";
 
 export const HOUR = 3_600_000;
 export type Zone = "UTC" | "local";
@@ -76,4 +77,58 @@ export function time(value: string | number, zone: Zone, part: "full" | "day" | 
 export function useTime() {
   const zone = useContext(ZoneContext);
   return (value: string | number, part?: "full" | "day" | "hour") => time(value, zone, part);
+}
+
+const REGION_NAMES = typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
+  ? new Intl.DisplayNames(["en"], { type: "region" })
+  : null;
+
+export function nationName(code: string | null): string {
+  const trimmed = code?.trim().toUpperCase();
+  if (!trimmed) return "";
+  try {
+    return REGION_NAMES?.of(trimmed) ?? trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function stationCity(station: Station): string | null {
+  const raw = station.locality?.trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower === "n/a" || lower === "unknown") return null;
+  return raw;
+}
+
+export function stationPlace(station: Station): string {
+  const parts: string[] = [];
+  const city = stationCity(station);
+  const name = station.name?.trim();
+  if (city && (!name || city.toLowerCase() !== name.toLowerCase())) {
+    parts.push(city);
+  }
+  const code = station.country_code?.trim().toUpperCase() ?? "";
+  if (code) {
+    const full = nationName(code);
+    parts.push(full && full !== code ? `${full} (${code})` : code);
+  }
+  return parts.join(", ");
+}
+
+export function stationLabel(station: Station): string {
+  const title = station.name ?? station.station_id;
+  const place = stationPlace(station);
+  return place ? `${title} · ${place}` : title;
+}
+
+export function stationSearchText(station: Station): string {
+  const code = station.country_code?.trim().toUpperCase() ?? "";
+  return [
+    station.name,
+    stationCity(station),
+    nationName(code),
+    code,
+    station.station_id,
+  ].filter(Boolean).join(" ").toLowerCase();
 }

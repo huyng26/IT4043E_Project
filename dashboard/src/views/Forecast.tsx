@@ -1,7 +1,7 @@
 import type { Filters } from "../App";
 import { url, useApi } from "../api";
 import { Chart, Table, hours } from "../Chart";
-import { HOUR, number, useTime } from "../format";
+import { HOUR, number, stationPlace, useTime } from "../format";
 import type { Forecast as Row, Reply, Station } from "../types";
 import { Card, Loaded, Notice, StatusChip, Tile } from "../ui";
 import { ForecastMetrics } from "./ForecastMetrics";
@@ -21,11 +21,12 @@ export function Forecast({ scope, runId, station, refresh }: Filters & { station
     <Loaded load={load} what="forecasts">
       {({ data, meta }) => {
         const first = data[0];
+        const place = stationPlace(station);
         return (
           <>
             <Card
               title={`Forecast for ${station.name ?? station.station_id}`}
-              note={<StatusChip status={meta.status} />}
+              note={<>{place && <>{place} · </>}<StatusChip status={meta.status} /></>}
               className="forecast-card"
             >
               {first ? (

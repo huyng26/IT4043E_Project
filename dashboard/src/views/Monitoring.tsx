@@ -1,7 +1,7 @@
 import type { Filters } from "../App";
 import { getAllPages, url, useApi } from "../api";
 import { Chart, hours, segments } from "../Chart";
-import { HOUR, duration, label, number, percent, useTime } from "../format";
+import { HOUR, duration, label, number, percent, stationPlace, useTime } from "../format";
 import type { Latest, Pm25Row, Reply, Station, WeatherRow } from "../types";
 import { Card, Loaded, Notice, Provenance, StatusChip, Tile } from "../ui";
 
@@ -33,10 +33,11 @@ export function Monitoring({ scope, runId, station, days, refresh }: Props) {
     <Loaded load={latest} what={`data for ${station.name ?? station.station_id}`}>
       {({ data, meta }) => {
         const { latest_observation: observed, latest_usable: usable } = data;
+        const place = stationPlace(station);
         return (
           <>
             <Card title={station.name ?? station.station_id}
-              note={<><StatusChip status={meta.status} /> {meta.status !== "ready" && meta.reason}</>}>
+              note={<>{place && <>{place} · </>}<StatusChip status={meta.status} /> {meta.status !== "ready" && meta.reason}</>}>
               <dl className="tiles">
                 <Tile hero name="Latest usable PM2.5" value={number(usable?.value_ug_m3)} unit={usable ? "µg/m³" : undefined}
                   note={usable ? `Hour from ${format(usable.hour_start)}` : "No usable value yet"} />
