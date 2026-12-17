@@ -45,7 +45,7 @@ spec:
             - streaming.quality_batch
             - --archive-root=$(ARCHIVE_ROOT)
             - --cutoff-file=/work/cutoff.json
-            - --output-path=$(ARCHIVE_ROOT)/batch/$(DATASET)/$(RUN_ID)/$(RULE_VERSION)/$(GENERATION)
+            - --output-path=$(ARCHIVE_ROOT)/batch
             - --database=$(DATABASE)
             - --generation=$(GENERATION)
             - --rule-version=$(RULE_VERSION)

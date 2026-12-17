@@ -41,9 +41,9 @@ Run and prove:
 
 | Document | Authoritative subject |
 | --- | --- |
-| [Deployment and operations](deployment.md) | Kubernetes topology, budget, install/start/stop, recovery and monitoring |
-| [Evaluation](evaluation.md) | Test levels, metrics and evidence rules |
-| [Evidence](evidence/) | Phase handoffs: P0 baseline, P1 snapshot, P2 paired quality, P3 K3s/archive, P5 batch/serving, P6 API/dashboard |
+| [Deployment and operations](deployment.md) | Kubernetes topology, budget, install/start/stop, recovery, monitoring, and [local one-node rehearsal](../deploy/local/README.md) |
+| [Evaluation](evaluation.md) | Test levels, metrics, performance protocol, station graph (P9) and evidence rules |
+| [Evidence](evidence/) | Phase handoffs: P0 baseline, P1 snapshot, P2 paired quality, [P3 K3s/archive](evidence/p3-k3s-archive-handoff.md), [P3.2 infra](evidence/p3-2-infra-handoff.md), [P4 speed](evidence/p4-speed-layer-handoff.md), [P4.6 Spark demos](evidence/p4-6-spark-demos-handoff.md), [P5 batch/serving](evidence/p5-batch-serving-handoff.md), [P6 API/dashboard](evidence/p6-api-dashboard-handoff.md), [P7 forecasting](evidence/p7-forecasting-handoff.md), [P8.2/P9 bench & graph](evidence/p8-2-p9-bench-graph-handoff.md) |
 | [Diagrams](diagrams/README.md) | Canonical diagrams and worked examples |
 | [Presentations](presentations/README.md) | Slide migration and demo storyboard |
 
