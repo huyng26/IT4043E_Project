@@ -105,7 +105,9 @@ class FakeCursor:
     def __init__(self, documents):
         self.documents = documents
 
-    def sort(self, keys):
+    def sort(self, keys, direction=1):
+        if isinstance(keys, str):  # pymongo's sort("field", direction) form
+            keys = [(keys, direction)]
         for field, direction in reversed(keys):
             self.documents.sort(key=lambda d: _get(d, field), reverse=direction < 0)
         return self
@@ -149,6 +151,10 @@ class FakeCollection:
     def find_one(self, query=None, projection=None, sort=None):
         cursor = self.find(query, projection)
         return next(iter(cursor.sort(sort) if sort else cursor), None)
+
+    def distinct(self, field, query=None):
+        found = (_get(d, field) for d in self.find(query).documents)
+        return sorted({v for v in found if v is not MISSING}, key=repr)
 
     def count_documents(self, query):
         return len(list(self.find(query)))

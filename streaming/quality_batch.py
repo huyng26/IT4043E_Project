@@ -91,8 +91,16 @@ def save_plans(frames: Mapping[str, Any], path: str) -> None:
 
 
 def output_directory(output_path: str, manifest: Mapping[str, Any], generation: str) -> str:
-    return "/".join((output_path.rstrip("/"), manifest["scope"], manifest["run_id"],
-                     manifest["rule_version"], generation))
+    """``<output-path>/<scope>/<run>/<rule>/<generation>``.
+
+    ``output_path`` is a base root. A path that already ends with that suffix (the K3s
+    Job used to pass one) is taken as it is, so the four parts are never appended twice.
+    """
+    parts = (manifest["scope"], manifest["run_id"], manifest["rule_version"], generation)
+    root = output_path.rstrip("/")
+    if tuple(root.split("/")[-4:]) == parts:
+        return root
+    return "/".join((root, *parts))
 
 
 def rebuild_quality_views(
