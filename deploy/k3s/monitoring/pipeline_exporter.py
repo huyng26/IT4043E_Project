@@ -30,7 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 WEBHDFS = os.getenv("WEBHDFS_URL", "http://hdfs-namenode:9870").rstrip("/")
 ARCHIVE_MANIFESTS = os.getenv("ARCHIVE_MANIFESTS", "/urban-air/archive-manifests/live/live")
-SPEED_CHECKPOINT = os.getenv("SPEED_CHECKPOINT", "/urban-air/checkpoints/speed/live/live/v1")
+# Keep this in sync with STREAMING_CHECKPOINT_LOCATION in deploy/k3s/spark-speed.yaml.
+SPEED_CHECKPOINT = os.getenv("SPEED_CHECKPOINT", "/urban-air/checkpoints/speed/live/live/v2")
 DATABASES = [
     os.getenv("MONGO_DATABASE", "urban_air_quality"),
     os.getenv("MONGO_COLLECTOR_DATABASE", "urban_air_quality_collector"),

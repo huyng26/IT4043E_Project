@@ -14,6 +14,8 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from streaming.archive import DATASET_TOPICS
 from streaming.archive import parser as archive_parser
@@ -652,6 +654,21 @@ class HistoryAndMonitoringTests(unittest.TestCase):
         self.assertNotIn("monitoring", listed)
         self.assertNotIn("overlays", listed)
 
+    def test_exporter_uses_the_live_speed_checkpoint(self):
+        def container_env(deployment):
+            container = deployment["spec"]["template"]["spec"]["containers"][0]
+            return {v["name"]: v["value"] for v in container["env"] if "value" in v}
+
+        speed = container_env(self.main_workloads["spark-speed"])
+        checkpoint = urlsplit(speed["STREAMING_CHECKPOINT_LOCATION"]).path
+        workload = next(o for o in self.workload_kinds() if o["metadata"]["name"] == "pipeline-exporter")
+        self.assertEqual(container_env(workload)["SPEED_CHECKPOINT"], checkpoint)
+
+        with patch.dict(os.environ):
+            os.environ.pop("SPEED_CHECKPOINT", None)
+            exporter = load_module(MONITORING / "pipeline_exporter.py", "pipeline_exporter_defaults")
+        self.assertEqual(exporter.SPEED_CHECKPOINT, checkpoint)
+
     def test_monitoring_images_are_pinned_by_digest_and_workloads_are_bounded(self):
         for workload in self.workload_kinds():
             pod = workload["spec"]["template"]["spec"]
@@ -713,6 +730,23 @@ class HistoryAndMonitoringTests(unittest.TestCase):
         for job in ("cadvisor", "node-exporter", "kube-state-metrics", "kafka", "pipeline", "spark-executors"):
             self.assertIn(f"job_name: {job}", config)
         self.yaml.safe_load(config)
+
+    def test_serving_readiness_panel_compares_deployments_without_filling_gaps(self):
+        dashboard = json.loads((MONITORING / "urban-air.json").read_text())
+        panels = dashboard["panels"]
+        (serving,) = [p for p in panels if p["title"] == "Serving readiness"]
+        self.assertEqual(len({p["id"] for p in panels}), len(panels))
+        self.assertEqual(serving["datasource"]["uid"], "prometheus")
+        self.assertIs(serving["fieldConfig"]["defaults"]["custom"]["spanNulls"], False)
+
+        selector = '{job="kube-state-metrics",namespace="urban-air",deployment=~"api|dashboard"}'
+        series = {target["legendFormat"]: target["expr"] for target in serving["targets"]}
+        self.assertEqual(series, {
+            "{{deployment}} ready": "kube_deployment_status_replicas_ready" + selector,
+            "{{deployment}} desired": "kube_deployment_spec_replicas" + selector,
+        })
+        for name in ("api", "dashboard"):
+            self.assertEqual(self.main_workloads[name]["kind"], "Deployment")
 
     def test_monitoring_fits_the_headroom_and_its_requests_are_reported(self):
         cpu = request = limit = 0.0

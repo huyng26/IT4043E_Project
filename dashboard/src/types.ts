@@ -186,9 +186,28 @@ export interface Comparison extends ComparisonSummary {
 }
 
 export interface Forecast {
+  station_id: string;
   origin: string;
   horizon_hours: number;
   valid_time: string;
   prediction_ug_m3: number | null;
   model_id: string;
+  input_cutoff: string | null;
+  status: Status;
+}
+
+export interface ForecastHorizonMetrics {
+  horizon_hours: number;
+  common_n: number;
+  model_common_mae: number | null;
+  model_common_rmse: number | null;
+  persistence_n: number;
+  persistence_mae: number | null;
+  persistence_rmse: number | null;
+}
+
+export interface ForecastModelMetrics {
+  model_id: string;
+  split: string | null;
+  horizons: ForecastHorizonMetrics[];
 }
