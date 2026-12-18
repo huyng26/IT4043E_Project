@@ -104,6 +104,98 @@ original units, null/zero, model, valid time and fetch availability. Unknown iss
 time stays null. Downtime catch-up is bounded by the adapter; full historical
 weather/archive acquisition remains separate work.
 
+## PM2.5 source cascade: OpenAQ → WAQI → Open-Meteo Air Quality
+
+OpenAQ coverage is uneven, so each city grid point (the weather location of its
+selected OpenAQ station, or a manual weather location) is served by three sources
+that run in parallel on their own worker threads:
+
+| Tier | Source | Data | Poll | Station id |
+| --- | --- | --- | --- | --- |
+| 1 | `openaq` | measured µg/m³ | existing jobs | `openaq:<location>` |
+| 2 | `waqi` | nearest station, US EPA AQI converted to µg/m³ | hourly | `waqi:<idx>` |
+| 3 | `open-meteo-aq` | modeled CAMS µg/m³, every coordinate | 6 h, 3-day overlap | `open-meteo-aq:<grid hash>` |
+
+All rows are ordinary `MeasurementEvent` v1 envelopes on `air_quality_raw`. WAQI and
+modeled stations reach the catalog as `grid_station_metadata` records and are mapped
+(`station_weather`) to the city's weather location, so the three sources of a city
+share one `location_id`. A WAQI station nearest to two city points stays linked to
+the first.
+
+**Fusion.** For each hour the city series takes the usable value of the first tier
+that has one; values are never averaged across sources (`database/fusion.py`). The
+fused series is available as:
+
+- API: `GET /api/v1/cities/{location_id}/history?scope=live&start=…&end=…` (rows carry
+  `source` and `source_station_id`; `source_hours` counts the hours per tier). Station
+  rows from `/api/v1/stations` now include `source` and `weather_location_id`.
+- Training: `python -m ml.features … --pm25-source fused` builds one series per city
+  (`fused:<grid hash>`) mapped to the city's weather. `--pm25-source openaq` (or any
+  single source) trains on that source only; the default keeps every station.
+
+**Which source serves each city.** `python -m collectors coverage-cascade
+[--stale-hours 3] [--details] [--output file.json]` reads collector state only and
+lists, per city, the first tier whose newest hour ended within `--stale-hours`:
+cities served by OpenAQ, cities WAQI adds, cities Open-Meteo adds, and uncovered
+cities.
+
+### WAQI (tier 2)
+
+- Free token from <https://aqicn.org/data-platform/token/> in `WAQI_TOKEN`. It is sent
+  as the `token` query parameter and never stored with captured responses. `run
+  --source all` skips WAQI with a warning when the token is unset.
+- `feed/geo:<lat>;<lon>/` returns the nearest station. Readings farther than
+  `max_distance_km` (default 25) or without `iaqi.pm25` stage nothing; the job
+  progress records why (`status`).
+- `iaqi.pm25.v` is an AQI sub-index. It is converted with the EPA PM2.5 breakpoints
+  (0–50 → 0–12.0 µg/m³ … 401–500 → 350.5–500.4); above 500 the value is null. The raw
+  AQI stays in `provider_payload.aqi`.
+- `data.time.iso` (local time with offset) is treated as the end of an hourly
+  average. Some networks (AirNow, Thai PCD) stamp the newest reading with the end of
+  the hour still running, up to an hour after collection: that period is capped at
+  the last completed hour and marked `provider_payload.time_clamped`. A stamp more
+  than 65 minutes ahead is skipped with the status `station clock … h ahead`
+  instead of failing the job. Only the PM2.5 part of the feed enters the revision hash, so other
+  pollutants and forecasts do not create revisions.
+- The feed has only the current hour: a missed poll leaves a WAQI gap, which the
+  fusion fills from tier 3. `poll_seconds` must stay ≤ 3600.
+
+### Open-Meteo Air Quality (tier 3)
+
+- `air-quality-api.open-meteo.com`, no key. It is model output (CAMS, ~40 km global),
+  not a measurement: it is always available but misses local spikes, and past hours
+  can be revised by newer model runs (same `event_id`, new `revision_hash`).
+- One modeled station per weather grid point, sensor `<hash>:pm2_5:<domain>`. Only
+  hours that have ended are kept (`forecast_days=1`, later hours dropped).
+- `air_quality:<location>` jobs poll every `poll_seconds` (default 6 h) with
+  `past_days` (default 3). After downtime the window widens up to 92 days, so hours are
+  refilled. `backfill-air-quality [--start --end]` queues archive jobs (≤ 31 days per
+  turn) for longer history.
+- Shares the open-meteo request budget and worker queue with weather.
+
+### Configuration
+
+`waqi`: `enabled`, `poll_seconds` (≤ 3600), `worker_count`, `max_distance_km`.
+`air_quality`: `enabled`, `domain` (`cams_global`, `cams_europe`, `auto`),
+`poll_seconds`, `past_days` (1..92, longer than the poll), `worker_count`,
+`daily_request_budget`. Both require `weather.enabled` because they hang off the
+weather grid.
+
+### Probe of the modeled source
+
+`python -m collectors probe-air-quality` is read-only (direct HTTP, nothing captured)
+and reports modeled completeness per point and, unless `--no-compare`, agreement with
+the OpenAQ station of the same cell (bias, MAE, Pearson r; pass at r ≥ 0.6 and
+|relative bias| ≤ 30 % over ≥ 72 shared hours).
+
+```sh
+python -m collectors probe-air-quality --limit 100 --hours 168 --output data/coverage/aq.json
+python -m collectors probe-air-quality --cities config/cities.example.json --no-compare
+```
+
+On 2026-12-18 a 72-hour probe of the ten cities in `config/cities.example.json`
+returned 100 % of hours for every city.
+
 ## Reliability
 
 Captured successful response bodies precede parsing/staging. Outbox identity is

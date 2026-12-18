@@ -41,6 +41,27 @@ Current revision selection uses greatest `(collected_at, revision_hash)`, with
 by period end before revision order. Null/negative/flagged corrections can win;
 usability is evaluated afterwards.
 
+Accepted PM2.5 sources on `air_quality_raw` are, in cascade order, `openaq`
+(measured), `waqi` (measured, AQI converted) and `open-meteo-aq` (modeled CAMS).
+Field mapping of the two added sources:
+
+| Envelope field | WAQI feed | Open-Meteo Air Quality |
+| --- | --- | --- |
+| `source` | `waqi` | `open-meteo-aq` |
+| `station_id` | `waqi:<data.idx>` | `open-meteo-aq:<weather location hash>` |
+| `sensor_id` | `<idx>:pm25` | `<hash>:pm2_5:<domain>` |
+| `pollutant` / `unit` | `pm25` / `µg/m³` | `pm25` / `hourly_units.pm2_5` (`μg/m³`) |
+| `value` | EPA inverse of `iaqi.pm25.v`; null above AQI 500 | `hourly.pm2_5` |
+| `period_start/end` | `time.iso` in UTC as hour end; start = end − 1 h | `hourly.time` / +1 h; ended hours only |
+| `source_flags` | `[]` | `[]` |
+| `provider_payload` | `aqi`, `conversion`, `time_convention`, PM2.5 part of `data` | `data_kind`, `domain`, `location_id`, metadata, the hour's row |
+
+WAQI and modeled stations reach the serving catalog through `source_catalog`
+records of type `grid_station_metadata` (station, sensor, coordinates, linked weather
+location, city labels, `is_modeled`). They write `stations`, `sensors` and the first
+`station_weather` link. The fused city series (`fused:<hash>`) is derived, never
+stored as source facts: see `database/fusion.py`.
+
 Require aware timestamps and preserve these meanings:
 
 | Field | Meaning |

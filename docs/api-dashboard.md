@@ -79,6 +79,7 @@ Use the serving resolver, not arbitrary latest rows from multiple collections.
 | `GET /api/v1/stations` | Bounded eligible catalog | Country, station name, city or exact station ID, cursor |
 | `GET /api/v1/stations/{id}/latest` | Latest detailed/product status | Distinguish latest observation from latest usable |
 | `GET /api/v1/stations/{id}/history` | Reconciled hourly history | UTC start/end, cursor, per-row provenance |
+| `GET /api/v1/cities/{location_id}/history` | One PM2.5 series per city grid point | UTC start/end (≤ 90 days, no cursor); per hour the first usable source of openaq > waqi > open-meteo-aq, with `source`, `source_station_id`, `members`, `source_hours` |
 | `GET /api/v1/weather` | Weather variables/vintages | Location/model/valid window/availability cutoff |
 | `GET /api/v1/quality/summary` | Quality and coverage counts | Run/window/domain/rule scope |
 | `GET /api/v1/quality/records` | Bounded repair/quarantine examples | Reason/domain cursor; sanitized payload excerpt |
