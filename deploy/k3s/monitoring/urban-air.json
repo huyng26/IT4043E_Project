@@ -2,7 +2,7 @@
  "uid": "urban-air-overview",
  "title": "1. Overview",
  "schemaVersion": 39,
- "version": 3,
+ "version": 4,
  "editable": true,
  "refresh": "30s",
  "time": {
@@ -906,6 +906,172 @@
      "refId": "A"
     }
    ]
+  },
+  {
+   "id": 15,
+   "type": "geomap",
+   "title": "Live PM2.5 station freshness",
+   "description": "Time since the latest live PM2.5 measurement period ended. Markers use station catalog coordinates. Shows up to 250 stations with the most recent reports and mappable coordinates.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 24,
+    "h": 11
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Latest PM2.5 age"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 7200
+          },
+          {
+           "color": "red",
+           "value": 21600
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "editorMode": "code",
+     "expr": "clamp_min(time() - urban_air_station_pm25_latest_timestamp_seconds{job=\"pipeline\"}, 0)",
+     "format": "table",
+     "instant": true,
+     "range": false,
+     "refId": "A"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "convertFieldType",
+     "options": {
+      "conversions": [
+       {
+        "targetField": "latitude",
+        "destinationType": "number"
+       },
+       {
+        "targetField": "longitude",
+        "destinationType": "number"
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "instance": true,
+       "job": true
+      },
+      "indexByName": {
+       "station": 0,
+       "station_id": 1,
+       "Value": 2,
+       "latitude": 3,
+       "longitude": 4
+      },
+      "renameByName": {
+       "station": "Station",
+       "station_id": "Station ID",
+       "Value": "Latest PM2.5 age"
+      }
+     }
+    }
+   ],
+   "options": {
+    "view": {
+     "id": "fit",
+     "allLayers": true,
+     "padding": 40,
+     "zoom": 8
+    },
+    "controls": {
+     "mouseWheelZoom": false,
+     "showAttribution": true,
+     "showScale": true,
+     "showZoom": true
+    },
+    "basemap": {
+     "name": "Basemap",
+     "type": "default"
+    },
+    "layers": [
+     {
+      "name": "Live PM2.5 stations",
+      "type": "markers",
+      "location": {
+       "mode": "coords",
+       "latitude": "latitude",
+       "longitude": "longitude"
+      },
+      "config": {
+       "showLegend": true,
+       "style": {
+        "color": {
+         "field": "Latest PM2.5 age",
+         "fixed": "green"
+        },
+        "opacity": 0.85,
+        "size": {
+         "fixed": 7,
+         "min": 2,
+         "max": 15
+        },
+        "symbol": {
+         "mode": "fixed",
+         "fixed": "build/img/icons/marker/circle.svg"
+        }
+       }
+      },
+      "tooltip": true
+     }
+    ],
+    "tooltip": {
+     "mode": "details"
+    }
+   }
   }
  ]
 }

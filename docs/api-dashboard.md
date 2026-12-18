@@ -148,6 +148,21 @@ data source's catalog when searching by station, city or nation. To clear a
 search with the keyboard, tab to **Clear search** and press Enter. Focus returns
 to the search field and the selected station stays active.
 
+The **Station map** places markers at the latitude and longitude from the same
+paginated API catalog used by the station picker. It follows the selected Live
+data or Experiment run. Stations on the same coordinates share a marker that
+opens a list of station names. Enter or Space activates a focused marker.
+
+Search by station, city, country or station ID and use **Map country** to
+narrow the markers. Select a marker to update the station picker and the PM2.5
+and weather sections. Selecting a station outside the page's **Nation** filter
+clears that filter so the chosen station stays visible in the picker.
+
+The selected station summary shows the latest usable PM2.5 value from the same
+API request as the readings below. A station with missing or invalid coordinates
+stays available in the station picker. The Natural Earth land outline is bundled
+with the dashboard. If it cannot load, the map still displays the station pins.
+
 Show station selection/map, hourly PM2.5, coverage, source age, processing lag and
 quality warnings. Keep missing segments visible instead of connecting them into
 an apparently continuous series. High readings with statistical warnings remain

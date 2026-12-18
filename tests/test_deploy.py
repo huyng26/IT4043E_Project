@@ -13,8 +13,9 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from streaming.archive import DATASET_TOPICS
@@ -596,6 +597,154 @@ class OffsetLagTests(unittest.TestCase):
 
 
 @unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML: pip install '.[deploy]'")
+class StationMapMonitoringTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.exporter = load_module(MONITORING / "pipeline_exporter.py", "pipeline_station_map")
+
+    def setUp(self):
+        self.latest = Mock()
+        self.catalog = Mock()
+        self.database = {
+            "latest_measurements": self.latest,
+            "stations": self.catalog,
+        }
+        self.period_end = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
+
+    def point(self, station_id, longitude, latitude, **fields):
+        return {
+            "_id": station_id,
+            "geo": {"type": "Point", "coordinates": [longitude, latitude]},
+            **fields,
+        }
+
+    def test_station_coordinates_keep_geojson_axis_order(self):
+        station = self.point("openaq:1", 105.83, 21.03)
+        self.assertEqual(self.exporter.station_coordinates(station), (21.03, 105.83))
+        self.assertEqual(
+            self.exporter.station_coordinates(self.point("openaq:2", 180, -90)),
+            (-90, 180),
+        )
+        self.assertEqual(
+            self.exporter.station_coordinates(self.point("openaq:3", 0, 0)),
+            (0, 0),
+        )
+
+    def test_missing_or_invalid_coordinates_do_not_become_markers(self):
+        for geo in (
+            None,
+            "invalid",
+            {"type": "LineString", "coordinates": [1, 2]},
+            {"type": "Point", "coordinates": [1]},
+            {"type": "Point", "coordinates": ["105.83", 21.03]},
+            {"type": "Point", "coordinates": [True, 21.03]},
+            {"type": "Point", "coordinates": [0, float("nan")]},
+            {"type": "Point", "coordinates": [float("inf"), 0]},
+            {"type": "Point", "coordinates": [181, 0]},
+            {"type": "Point", "coordinates": [0, -91]},
+        ):
+            with self.subTest(geo=geo):
+                self.assertIsNone(self.exporter.station_coordinates({"geo": geo}))
+
+    def test_export_joins_with_catalog_once_and_preserves_the_report_time(self):
+        self.latest.aggregate.return_value = [
+            {"_id": "openaq:2", "period_end": self.period_end},
+            {"_id": "openaq:3", "period_end": self.period_end},
+            {"_id": "openaq:1", "period_end": self.period_end.replace(tzinfo=None)},
+            {"_id": "openaq:4", "period_end": None},
+        ]
+        self.catalog.find.return_value = [
+            self.point("openaq:1", 105.83, 21.03, name='Cầu Giấy "West"'),
+            {"_id": "openaq:2", "name": "No position"},
+            self.point("openaq:4", 108.22, 16.07),
+        ]
+
+        lines = self.exporter.station_map_lines(self.database)
+
+        (line,) = lines
+        expected_time = int(self.period_end.timestamp())
+        self.assertTrue(line.startswith("urban_air_station_pm25_latest_timestamp_seconds{"))
+        self.assertTrue(line.endswith(f"}} {expected_time}"))
+        self.assertIn('latitude="21.03"', line)
+        self.assertIn('longitude="105.83"', line)
+        self.assertIn('station_id="openaq:1"', line)
+        self.assertIn(r'station="Cầu Giấy \"West\""', line)
+        self.catalog.find.assert_called_once_with(
+            {"_id": {"$in": ["openaq:2", "openaq:3", "openaq:1", "openaq:4"]}},
+            {"geo": 1, "name": 1},
+            max_time_ms=self.exporter.STATION_MAP_QUERY_MS,
+        )
+
+    def test_empty_measurements_do_not_query_the_catalog(self):
+        self.latest.aggregate.return_value = []
+        self.assertEqual(self.exporter.station_map_lines(self.database), [])
+        self.catalog.find.assert_not_called()
+
+    def test_pm25_query_caps_recent_candidates_and_exports_only_the_marker_limit(self):
+        station_ids = [f"openaq:{index:03d}" for index in range(self.exporter.STATION_MAP_LIMIT + 2)]
+        self.latest.aggregate.return_value = [
+            {"_id": station_id, "period_end": self.period_end}
+            for station_id in station_ids
+        ]
+        self.catalog.find.return_value = [
+            self.point(station_id, 106.63, 10.82)
+            for station_id in reversed(station_ids)
+        ]
+        lines = self.exporter.station_map_lines(self.database)
+        pipeline, = self.latest.aggregate.call_args.args
+        self.assertEqual(pipeline[0]["$match"]["parameter"], "pm25")
+        self.assertEqual(pipeline[0]["$match"]["period_end"]["$type"], "date")
+        self.assertEqual(pipeline[1], {"$group": {
+            "_id": "$station_id",
+            "period_end": {"$max": "$period_end"},
+        }})
+        self.assertEqual(pipeline[2], {"$sort": {"period_end": -1, "_id": 1}})
+        self.assertEqual(pipeline[3], {"$limit": self.exporter.STATION_MAP_CANDIDATES})
+        self.assertEqual(
+            self.latest.aggregate.call_args.kwargs,
+            {"maxTimeMS": self.exporter.STATION_MAP_QUERY_MS},
+        )
+        self.assertEqual(len(lines), self.exporter.STATION_MAP_LIMIT)
+        self.assertIn(f'station="{station_ids[0]}"', lines[0])
+        self.assertIn(f'station_id="{station_ids[self.exporter.STATION_MAP_LIMIT - 1]}"', lines[-1])
+
+    def test_grafana_reads_one_instant_table_and_uses_numeric_coordinates(self):
+        dashboard = json.loads((MONITORING / "urban-air.json").read_text())
+        (panel,) = [item for item in dashboard["panels"] if item["type"] == "geomap"]
+        (target,) = panel["targets"]
+        self.assertEqual(target["datasource"]["uid"], "prometheus")
+        self.assertEqual(target["format"], "table")
+        self.assertTrue(target["instant"])
+        self.assertFalse(target["range"])
+        self.assertIn(
+            'time() - urban_air_station_pm25_latest_timestamp_seconds{job="pipeline"}',
+            target["expr"],
+        )
+        convert, organize = panel["transformations"]
+        self.assertEqual(convert["id"], "convertFieldType")
+        self.assertEqual(
+            {entry["targetField"]: entry["destinationType"]
+             for entry in convert["options"]["conversions"]},
+            {"latitude": "number", "longitude": "number"},
+        )
+        (layer,) = panel["options"]["layers"]
+        self.assertEqual(layer["location"], {
+            "mode": "coords",
+            "latitude": "latitude",
+            "longitude": "longitude",
+        })
+        self.assertTrue(layer["tooltip"])
+        self.assertEqual(
+            layer["config"]["style"]["color"]["field"],
+            organize["options"]["renameByName"]["Value"],
+        )
+        self.assertLessEqual(
+            max(item["gridPos"]["y"] + item["gridPos"]["h"]
+                for item in dashboard["panels"] if item != panel),
+            panel["gridPos"]["y"],
+        )
+
+
 class HistoryAndMonitoringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

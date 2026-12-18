@@ -668,6 +668,42 @@ exporter. When changing the live checkpoint version, keep the exporter's
 `STREAMING_CHECKPOINT_LOCATION`. An empty or uncommitted checkpoint cannot show
 lag until the speed job completes a micro-batch.
 
+#### Live PM2.5 station freshness
+
+In Grafana **1. Overview**, open **Live PM2.5 station freshness** below the
+pipeline charts. Hover over a marker for the station name, ID and time since
+the end of its most recent observed PM2.5 measurement period. Green marks
+reports under two hours old, orange marks reports two to six hours old, and
+red marks reports at least six hours old.
+
+The exporter reads the live MongoDB database using its existing read-only
+credentials. It groups `latest_measurements` by station and joins up to 500
+recent report candidates to the `stations` catalog. It emits at most 250
+markers with valid GeoJSON coordinates. Stations with no report or no usable
+position have no marker. The app's Monitoring map uses a separate API catalog
+and also supports experiment runs.
+
+If the panel is empty, check the following expressions in Grafana Explore
+with **Prometheus** selected:
+
+| Expression | What to check |
+| --- | --- |
+| `up{job="pipeline"}` | Prometheus can scrape the pipeline exporter. |
+| `urban_air_exporter_source_up{job="pipeline",source="mongo"}` | The exporter's MongoDB reads completed. |
+| `urban_air_exporter_source_up{job="pipeline",source="station_map"}` | The station join completed. An absent series can mean the live collections have yet to be created. |
+| `urban_air_station_pm25_latest_timestamp_seconds{job="pipeline"}` | At least one live PM2.5 report joined to a station with valid coordinates. |
+
+The map query has a separate timeout. A station-map timeout omits its markers
+while the exporter continues publishing its other MongoDB metrics. After
+updating an existing monitoring overlay, apply it and restart the optional
+exporter so it loads the new ConfigMap script:
+
+```bash
+kubectl apply -k deploy/k3s/monitoring
+kubectl rollout restart deployment/pipeline-exporter -n urban-air
+kubectl rollout status deployment/pipeline-exporter -n urban-air
+```
+
 ### Session checklist and evidence
 
 At the start, every 30-60 minutes and before stopping:
