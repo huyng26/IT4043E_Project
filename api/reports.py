@@ -68,8 +68,9 @@ class ReportRepository:
         if not ID_PATTERN.fullmatch(comparison_id):
             raise missing
         path = (root / f"{comparison_id}.json").resolve()
-        # resolve() follows symbolic links, so a link out of the directory fails here.
-        if path.parent != root or not path.is_file():
+        # resolve() follows symbolic links: links inside root (e.g. K8s ConfigMap ..data/)
+        # are allowed, while links escaping root fail here.
+        if not path.is_relative_to(root) or not path.is_file():
             raise missing
         try:
             if path.stat().st_size > MAX_REPORT_BYTES:

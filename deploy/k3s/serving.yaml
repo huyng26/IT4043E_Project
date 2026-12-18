@@ -38,8 +38,14 @@ spec:
               valueFrom: {configMapKeyRef: {name: app-config, key: MONGO_DATABASE}}
             - name: QUALITY_MONGO_DATABASE
               valueFrom: {configMapKeyRef: {name: app-config, key: QUALITY_MONGO_DATABASE}}
+            - name: QUALITY_REPORT_DIR
+              value: /var/lib/urban-air/reports
           envFrom:
             - secretRef: {name: mongo-reader}
+          volumeMounts:
+            - name: quality-reports
+              mountPath: /var/lib/urban-air/reports
+              readOnly: true
           resources:
             requests: {cpu: 200m, memory: 384Mi}
             limits: {memory: 512Mi}
@@ -53,6 +59,11 @@ spec:
             timeoutSeconds: 6
           securityContext:
             allowPrivilegeEscalation: false
+      volumes:
+        - name: quality-reports
+          configMap:
+            name: quality-reports
+            optional: true
 ---
 apiVersion: v1
 kind: Service

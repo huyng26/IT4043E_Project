@@ -371,6 +371,15 @@ class ReportTests(unittest.TestCase):
                 self.reports.get(identity)
         self.assertEqual(self.reports.list(), [])
 
+    def test_symlinks_inside_the_report_directory_are_readable(self):
+        data_dir = self.root / "..2026_12_18"
+        data_dir.mkdir()
+        (data_dir / "pc-1.json").write_text(json.dumps(self.EVALUATION))
+        (self.root / "..data").symlink_to(data_dir.name)
+        (self.root / "pc-1.json").symlink_to("..data/pc-1.json")
+        self.assertEqual(self.reports.get("pc-1")["comparison_id"], "pc-1")
+        self.assertEqual([r["comparison_id"] for r in self.reports.list()], ["pc-1"])
+
     def test_incompatible_reports_conflict(self):
         for document in ("{", "[]", {**self.EVALUATION, "comparison_id": "other"},
                          {**self.EVALUATION, "evaluation_version": "evaluation-v9"},
