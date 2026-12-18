@@ -1,6 +1,210 @@
 {
  "components": {
   "schemas": {
+   "CityHistory": {
+    "properties": {
+     "location_id": {
+      "title": "Location Id",
+      "type": "string"
+     },
+     "members": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/CityPm25Row"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "source_hours": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "description": "usable hours supplied by each source",
+      "title": "Source Hours",
+      "type": "object"
+     }
+    },
+    "required": [
+     "location_id",
+     "members",
+     "source_hours",
+     "rows"
+    ],
+    "title": "CityHistory",
+    "type": "object"
+   },
+   "CityHistoryResponse": {
+    "properties": {
+     "data": {
+      "$ref": "#/components/schemas/CityHistory"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "CityHistoryResponse",
+    "type": "object"
+   },
+   "CityPm25Row": {
+    "properties": {
+     "coverage": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null means unknown; 0 means measured zero",
+      "title": "Coverage"
+     },
+     "coverage_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Coverage Reason"
+     },
+     "dependency_version": {
+      "title": "Dependency Version"
+     },
+     "execution": {
+      "anyOf": [
+       {
+        "enum": [
+         "batch",
+         "speed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Execution"
+     },
+     "generation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation Id"
+     },
+     "hour_start": {
+      "format": "date-time",
+      "title": "Hour Start",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "observation_count": {
+      "default": 0,
+      "title": "Observation Count",
+      "type": "integer"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "rule_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rule Version"
+     },
+     "source": {
+      "description": "the cascade tier that supplied this hour",
+      "title": "Source",
+      "type": "string"
+     },
+     "source_station_id": {
+      "title": "Source Station Id",
+      "type": "string"
+     },
+     "station_id": {
+      "title": "Station Id",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "ready",
+       "empty",
+       "stale",
+       "recomputing",
+       "unavailable",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "usable": {
+      "title": "Usable",
+      "type": "boolean"
+     },
+     "value_ug_m3": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value Ug M3"
+     },
+     "warnings": {
+      "default": [],
+      "items": {},
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "key",
+     "station_id",
+     "hour_start",
+     "value_ug_m3",
+     "usable",
+     "status",
+     "source",
+     "source_station_id"
+    ],
+    "title": "CityPm25Row",
+    "type": "object"
+   },
    "Comparison": {
     "properties": {
      "comparison_id": {
@@ -1592,6 +1796,18 @@
       ],
       "title": "Name"
      },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "openaq, waqi (AQI-derived) or open-meteo-aq (modeled)",
+      "title": "Source"
+     },
      "station_id": {
       "title": "Station Id",
       "type": "string"
@@ -1839,6 +2055,139 @@
  },
  "openapi": "3.1.0",
  "paths": {
+  "/api/v1/cities/{location_id}/history": {
+   "get": {
+    "description": "One series per city grid point: openaq > waqi > open-meteo-aq for each hour.",
+    "operationId": "city_history_api_v1_cities__location_id__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "location_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Location Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "Start",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "End",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CityHistoryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "City History"
+   }
+  },
   "/api/v1/comparisons": {
    "get": {
     "operationId": "comparisons_api_v1_comparisons_get",

@@ -42,6 +42,7 @@ class ProductRepository(Protocol):
     def stations(self, *, scope: str, run_id: str | None, country: str | None,
                  query: str | None, limit: int, after: str | None) -> dict[str, Any]: ...
     def station(self, *, scope: str, run_id: str | None, station_id: str) -> None: ...
+    def city_members(self, *, scope: str, run_id: str | None, location_id: str) -> list[str]: ...
     def history(self, **arguments: Any) -> dict[str, Any]: ...
     def latest(self, **arguments: Any) -> dict[str, Any]: ...
     def weather(self, **arguments: Any) -> dict[str, Any]: ...
@@ -88,6 +89,7 @@ def station_view(document: Mapping[str, Any], weather_location: str | None) -> d
     point = (document.get("geo") or {}).get("coordinates")
     return {
         "station_id": document["_id"],
+        "source": document.get("source") or str(document["_id"]).split(":", 1)[0],
         "name": document.get("name"),
         "country_code": document.get("country_code"),
         "locality": document.get("locality"),
@@ -299,6 +301,13 @@ class MongoRepository:
             raise NotFound("unknown station", code="unknown_station")
 
     # --- Products ---------------------------------------------------------
+
+    def city_members(self, *, scope, run_id, location_id):
+        """Stations linked to one city grid point (OpenAQ, WAQI and modeled)."""
+        database = self._db(scope)
+        return self._guard(lambda: sorted(
+            row["_id"] for row in database.station_weather.find(
+                {"weather_location_id": location_id}, {"_id": 1})))
 
     def history(self, **arguments):
         return self._resolve("history", arguments)

@@ -20,9 +20,10 @@ from starlette.exceptions import HTTPException
 
 from api import cursors
 from api import schemas as s
-from api.errors import ApiError, Conflict, InvalidRequest
+from api.errors import ApiError, Conflict, InvalidRequest, NotFound
 from api.reports import ReportRepository
 from api.repository import MongoRepository, ProductRepository
+from database.fusion import fuse_hours, source_shares
 
 log = logging.getLogger("api")
 MAX_WINDOW = timedelta(days=90)
@@ -257,6 +258,34 @@ def create_app(repository: ProductRepository | None = None, reports: Any = None,
         return {"meta": meta(context, **products(result, result["rows"]), **pm25_age(result["rows"]),
                              event_time_start=start, event_time_end=end),
                 "data": result["rows"], "page": page}
+
+    @app.get("/api/v1/cities/{location_id}/history", response_model=s.CityHistoryResponse,
+             responses=ERRORS)
+    def city_history(location_id: Identifier, context: ScopeParam, start: AwareDatetime,
+                     end: AwareDatetime):
+        """One series per city grid point: openaq > waqi > open-meteo-aq for each hour."""
+        start, end = _window(start, end)
+        members = repo.city_members(**context.arguments(), location_id=location_id)
+        if not members:
+            raise NotFound("no station is linked to this location", code="unknown_location")
+        rows, statuses = [], []
+        for station_id in members:
+            after = None
+            while True:
+                result = repo.history(**context.arguments(), station_id=station_id, start=start,
+                                      end=end, limit=1000, after=after)
+                rows.extend(result["rows"])
+                statuses.append(result)
+                after = result.get("next_after")
+                if after is None:
+                    break
+        fused = fuse_hours(rows, location_id=location_id)
+        status = next((r["status"] for r in statuses if r["status"] != "ready"),
+                      "ready" if fused else "empty")
+        return {"meta": meta(context, **products({"status": status}, fused),
+                             **pm25_age(fused), event_time_start=start, event_time_end=end),
+                "data": {"location_id": location_id, "members": members,
+                         "source_hours": source_shares(fused), "rows": fused}}
 
     # --- Weather ----------------------------------------------------------
 

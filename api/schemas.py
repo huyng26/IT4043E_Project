@@ -49,6 +49,7 @@ class Page(BaseModel):
 
 class Station(BaseModel):
     station_id: str
+    source: str | None = Field(None, description="openaq, waqi (AQI-derived) or open-meteo-aq (modeled)")
     name: str | None = None
     country_code: str | None = None
     locality: str | None = Field(None, description="Source label, not a verified boundary")
@@ -238,6 +239,23 @@ class HistoryResponse(BaseModel):
     meta: Meta
     data: list[Pm25Row]
     page: Page
+
+
+class CityPm25Row(Pm25Row):
+    source: str = Field(description="the cascade tier that supplied this hour")
+    source_station_id: str
+
+
+class CityHistory(BaseModel):
+    location_id: str
+    members: list[str]
+    source_hours: dict[str, int] = Field(description="usable hours supplied by each source")
+    rows: list[CityPm25Row]
+
+
+class CityHistoryResponse(BaseModel):
+    meta: Meta
+    data: CityHistory
 
 
 class LatestResponse(BaseModel):

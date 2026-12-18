@@ -422,6 +422,7 @@
      "locality": "Demo",
      "longitude": 105.85,
      "name": "Demo Central",
+     "source": null,
      "station_id": "demo:1",
      "timezone": "Asia/Ho_Chi_Minh",
      "weather_location_id": "demo-grid:1"
@@ -432,6 +433,7 @@
      "locality": "Demo",
      "longitude": 105.88,
      "name": "Demo Riverside",
+     "source": null,
      "station_id": "demo:2",
      "timezone": "Asia/Ho_Chi_Minh",
      "weather_location_id": "demo-grid:2"

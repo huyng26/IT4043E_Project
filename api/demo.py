@@ -96,6 +96,10 @@ class MemoryRepository:
         if station_id not in {s["station_id"] for s in self._scope(scope, run_id).stations}:
             raise NotFound("unknown station", code="unknown_station")
 
+    def city_members(self, *, scope, run_id, location_id):
+        return sorted(s["station_id"] for s in self._scope(scope, run_id).stations
+                      if s.get("weather_location_id") == location_id)
+
     def _result(self, data: Scope, entity: str, rows: list[dict[str, Any]], following: str | None):
         status, reason = data.statuses.get(entity, ("ready" if rows else "empty", None))
         return {"status": status, "reason": reason, "generation_id": data.generation_id,
