@@ -15,6 +15,9 @@ from streaming.measurements import digest
 from streaming.replay import reject_constant
 
 
+KEY_VARIABLES = {"openaq": "OPENAQ_API_KEY", "waqi": "WAQI_TOKEN"}
+
+
 @dataclass
 class Response:
     source: str
@@ -52,11 +55,17 @@ def reset_seconds(value):
 
 
 class HTTPClient:
-    def __init__(self, source, store, api_key=None, attempts=5, session=None):
+    def __init__(
+        self, source, store, api_key=None, attempts=5, session=None, query_auth=None
+    ):
         self.source, self.store, self.attempts = source, store, attempts
         self.session = session or requests.Session()
         self.headers = {"User-Agent": "urban-air-quality/0.1 (academic collector)"}
-        if api_key:
+        # Query-string credentials (e.g. WAQI ?token=) are sent but never captured.
+        self.secret_params = {}
+        if api_key and query_auth:
+            self.secret_params[query_auth] = api_key
+        elif api_key:
             self.headers["X-API-Key"] = api_key
         # Same key shares one budget without storing credentials in MongoDB.
         key_hash = hashlib.sha256((api_key or "public").encode()).hexdigest()
@@ -73,7 +82,10 @@ class HTTPClient:
             )
             try:
                 result = self.session.get(
-                    url, params=params, headers=self.headers, timeout=(5, 30)
+                    url,
+                    params={**params, **self.secret_params},
+                    headers=self.headers,
+                    timeout=(5, 30),
                 )
             except requests.RequestException:
                 if attempt + 1 == self.attempts:
@@ -102,7 +114,9 @@ class HTTPClient:
                 continue
             if result.status_code != 200:
                 hint = (
-                    "; check OPENAQ_API_KEY" if result.status_code in (401, 403) else ""
+                    f"; check {KEY_VARIABLES.get(self.source, 'the API key')}"
+                    if result.status_code in (401, 403)
+                    else ""
                 )
                 raise SourceHTTPError(self.source, result.status_code, hint)
             response = Response(
