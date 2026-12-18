@@ -1,0 +1,12 @@
+[
+  {"name": "Hanoi", "country_code": "VN", "latitude": 21.03, "longitude": 105.85},
+  {"name": "Ho Chi Minh City", "country_code": "VN", "latitude": 10.78, "longitude": 106.70},
+  {"name": "Da Nang", "country_code": "VN", "latitude": 16.05, "longitude": 108.20},
+  {"name": "Bangkok", "country_code": "TH", "latitude": 13.75, "longitude": 100.50},
+  {"name": "Jakarta", "country_code": "ID", "latitude": -6.20, "longitude": 106.82},
+  {"name": "Delhi", "country_code": "IN", "latitude": 28.61, "longitude": 77.21},
+  {"name": "Beijing", "country_code": "CN", "latitude": 39.90, "longitude": 116.40},
+  {"name": "Seoul", "country_code": "KR", "latitude": 37.57, "longitude": 126.98},
+  {"name": "Paris", "country_code": "FR", "latitude": 48.86, "longitude": 2.35},
+  {"name": "Lagos", "country_code": "NG", "latitude": 6.52, "longitude": 3.38}
+]
