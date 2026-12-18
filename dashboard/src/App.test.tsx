@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Real API responses, checked against the Python contract tests.
@@ -78,6 +78,56 @@ const open = (view: string) => {
 const failure = (message: string) => new Response(JSON.stringify({ error: { code: "unavailable", message } }), { status: 503 });
 
 describe("monitoring", () => {
+  it("uses the selected marker for readings and replaces pins when the data scope changes", async () => {
+    const [base] = examples.stations.response.data;
+    const north = { ...base, station_id: "live:north", name: "Live North", country_code: "VN", latitude: 21, longitude: 105 };
+    const south = { ...base, station_id: "live:south", name: "Live South", country_code: "TH", latitude: 13.75, longitude: 100.5 };
+    const runStation = { ...base, station_id: "run:central", name: "Run Central", latitude: 16, longitude: 108 };
+    const comparison = examples.comparisons.response.data[0];
+    const runId = comparison.runs!.noisy.run_id;
+    const requested: string[] = [];
+    const original = fetch;
+    routes["/latest"] = {
+      ...examples.latest.response,
+      data: {
+        latest_observation: row("2026-03-01T07:00:00Z", 0),
+        latest_usable: row("2026-03-01T07:00:00Z", 0),
+      },
+    };
+
+    vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {
+      requested.push(target);
+      const address = new URL(target, "https://test.example");
+      if (address.pathname === "/api/v1/stations") {
+        const active = address.searchParams.get("scope") === "experiment";
+        return Response.json({
+          ...examples.stations.response,
+          page: { limit: 1000, next_cursor: null },
+          data: active ? [runStation] : [north, south],
+        });
+      }
+      return original(target, init);
+    });
+
+    open("monitoring");
+    const user = userEvent.setup();
+    const map = within(await screen.findByRole("region", { name: "Station map" }));
+    const nation = screen.getByRole<HTMLSelectElement>("combobox", { name: "Nation" });
+    await user.selectOptions(nation, "VN");
+    fireEvent.click(await map.findByRole("button", { name: "Live South" }));
+    expect(nation.value).toBe("");
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Station" }).value).toContain("Live South");
+    const selected = within(map.getByRole("group", { name: "Selected station" }));
+    expect(await selected.findByText("0")).toBeTruthy();
+    expect(requested.some((path) => path.includes("live%3Asouth/latest?scope=live"))).toBe(true);
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Data" }), runId);
+    expect(await screen.findByRole("button", { name: "Run Central" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Live North" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Live South" })).toBeNull();
+    expect(requested.some((path) => path.includes("run%3Acentral/latest?scope=experiment&run_id="))).toBe(true);
+  });
+
   it("shows gaps, recomputing, provisional and warnings", async () => {
     open("monitoring");
     const card = await screen.findByRole("region", { name: "Hourly PM2.5" });
@@ -155,7 +205,7 @@ describe("monitoring", () => {
       if (requested.pathname === "/api/v1/stations" && requested.searchParams.get("cursor") === "page+2") {
         return Promise.resolve(new Response(JSON.stringify({
           ...first,
-          data: [{ ...station, station_id: "openaq:1000", name: "Kyoto Central", locality: "Kyoto", country_code: "JP" }],
+          data: [{ ...station, station_id: "openaq:1000", name: "Kyoto Central", locality: "Kyoto", country_code: "JP", latitude: 35.01, longitude: 135.77 }],
           page: { limit: 1000, next_cursor: null },
         })));
       }
@@ -163,6 +213,9 @@ describe("monitoring", () => {
     });
     open("monitoring");
     await screen.findByRole("option", { name: "All nations (1001)" });
+    const map = within(await screen.findByRole("region", { name: "Station map" }));
+    await userEvent.type(map.getByRole("searchbox", { name: "Search the map" }), "Kyoto Central");
+    expect(await map.findByRole("button", { name: "Kyoto Central" })).toBeTruthy();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Nation" }), "JP");
     const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Station" });
     expect(box.value).toContain("Kyoto Central");

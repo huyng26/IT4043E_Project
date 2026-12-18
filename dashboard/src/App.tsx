@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getAllPages, getJson, url, useApi } from "./api";
 import { nationName, ZoneContext, type Zone } from "./format";
 import type { ComparisonSummary, Reply, Station } from "./types";
@@ -88,10 +88,17 @@ export function App() {
       }),
     ];
   }, [catalog]);
-  const visibleCatalog = nation ? catalog.filter((s) => s.country_code?.toUpperCase() === nation) : catalog;
+  const visibleCatalog = nation ? catalog.filter((s) => s.country_code?.trim().toUpperCase() === nation) : catalog;
   const activeCatalog = visibleCatalog.length ? visibleCatalog : catalog;
   const station = activeCatalog.find((s) => s.station_id === stationId) ?? activeCatalog[0] ?? null;
   const demo = stations.data?.meta.demo || comparisons.data?.meta.demo || false;
+
+  const chooseMapStation = useCallback((id: string) => {
+    const selected = catalog.find((entry) => entry.station_id === id);
+    if (!selected) return;
+    if (nation && selected.country_code?.trim().toUpperCase() !== nation) setNation("");
+    setStationId(id);
+  }, [catalog, nation]);
 
   const sources: [string, string][] = [["live", "Live data"]];
   for (const c of comparisons.data?.data ?? [])
@@ -142,7 +149,14 @@ export function App() {
           stations.error ? <Notice kind="error" title="Could not load stations">{stations.error.message}</Notice>
             : stations.loading ? <p className="loading" role="status">Loading stations…</p>
               : <Notice title="No station to show">{stations.data?.meta.reason ?? "The catalog is empty."}</Notice>
-        ) : view === "monitoring" ? <Monitoring {...filters} station={station!} />
+        ) : view === "monitoring" ? (
+          <Monitoring
+            {...filters}
+            station={station!}
+            catalog={catalog}
+            onChooseStation={chooseMapStation}
+          />
+        )
           : view === "comparison" ? <Comparison list={comparisons} refresh={refresh} />
             : view === "quality" ? <Quality key={source} {...filters} />
               : <Forecast {...filters} station={station!} />}
