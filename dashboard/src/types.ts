@@ -27,6 +27,7 @@ export interface Reply<T> {
 
 export interface Station {
   station_id: string;
+  source?: string | null;
   name: string | null;
   country_code: string | null;
   locality: string | null;
@@ -34,6 +35,8 @@ export interface Station {
   latitude: number | null;
   longitude: number | null;
   weather_location_id: string | null;
+  latest_pm25_ug_m3?: number | null;
+  latest_pm25_at?: string | null;
 }
 
 export interface Pm25Row {

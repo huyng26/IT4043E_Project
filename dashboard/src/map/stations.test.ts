@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Station } from "../types";
 import { filterLocations, mapCountries } from "./filters";
-import { groupLocations, locateStation, locateStations, stationName } from "./stations";
+import { dedupeStations, groupLocations, locateStation, locateStations, pm25Level, stationName } from "./stations";
 
 function station(id: string, fields: Partial<Station> = {}): Station {
   return {
@@ -71,5 +71,38 @@ describe("station map filtering", () => {
     expect(matches("tokyo", "JP")).toEqual(["source:43"]);
     expect(matches("tokyo")).toEqual(["source:43", "source:44"]);
     expect(matches("tokyo", "VN")).toEqual([]);
+  });
+});
+
+describe("multi-source deduplication and PM2.5 severity levels", () => {
+  it("collapses cascade stations sharing one weather grid point to one winner", () => {
+    const catalog = [
+      station("open-meteo-aq:city1", { weather_location_id: "open-meteo:city1", latest_pm25_ug_m3: 14 }),
+      station("waqi:100", { weather_location_id: "open-meteo:city1", latest_pm25_ug_m3: 18 }),
+      station("openaq:1", { weather_location_id: "open-meteo:city1", latest_pm25_ug_m3: 16 }),
+      station("open-meteo-aq:city2", { weather_location_id: "open-meteo:city2", latest_pm25_ug_m3: 22 }),
+      station("openaq:2", { weather_location_id: "open-meteo:city2", latest_pm25_ug_m3: null }),
+      station("openaq:unlinked", { weather_location_id: null }),
+      station("demo:1", { weather_location_id: "demo-grid:1" }),
+      station("demo:2", { weather_location_id: "demo-grid:1" }),
+    ];
+
+    expect(dedupeStations(catalog).map((item) => item.station_id)).toEqual([
+      "openaq:1",
+      "open-meteo-aq:city2",
+      "openaq:unlinked",
+      "demo:1",
+      "demo:2",
+    ]);
+  });
+
+  it("maps PM2.5 concentrations to severity classes", () => {
+    expect(pm25Level(null).key).toBe("unknown");
+    expect(pm25Level(8.5).key).toBe("good");
+    expect(pm25Level(25).key).toBe("moderate");
+    expect(pm25Level(42).key).toBe("sensitive");
+    expect(pm25Level(80).key).toBe("unhealthy");
+    expect(pm25Level(180).key).toBe("very-unhealthy");
+    expect(pm25Level(300).key).toBe("hazardous");
   });
 });
