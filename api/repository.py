@@ -7,11 +7,12 @@ experiment database name must pass ``check_experiment_database``.
 """
 
 import json
+import math
 import os
 import threading
 import time
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from api.errors import Conflict, NotFound, Unavailable
@@ -85,7 +86,33 @@ def metrics_result(model: Mapping[str, Any], model_id: str, split: str) -> dict[
             "data": {"model_id": model_id, "split": split, "horizons": horizons}}
 
 
-def station_view(document: Mapping[str, Any], weather_location: str | None) -> dict[str, Any]:
+def _latest_pm25(database: Any, station_ids: list[str]) -> dict[str, tuple[float, datetime]]:
+    """Latest valid PM2.5 reading per station from ``latest_measurements``."""
+    if not station_ids:
+        return {}
+    best: dict[str, tuple[float, datetime]] = {}
+    for row in database.latest_measurements.find({"station_id": {"$in": station_ids}, "parameter": "pm25"}):
+        station_id = row.get("station_id")
+        val = row.get("value_ug_m3")
+        if val is None:
+            val = row.get("value")
+        if not station_id or type(val) not in (int, float) or not math.isfinite(val) or not 0 <= val <= 5000:
+            continue
+        ts = row.get("period_end") or row.get("period_start")
+        if isinstance(ts, datetime):
+            ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+        else:
+            continue
+        if station_id not in best or ts > best[station_id][1]:
+            best[station_id] = (float(val), ts)
+    return best
+
+
+def station_view(
+    document: Mapping[str, Any],
+    weather_location: str | None,
+    latest: tuple[float, datetime] | None = None,
+) -> dict[str, Any]:
     point = (document.get("geo") or {}).get("coordinates")
     return {
         "station_id": document["_id"],
@@ -97,6 +124,8 @@ def station_view(document: Mapping[str, Any], weather_location: str | None) -> d
         "latitude": point[1] if point else None,
         "longitude": point[0] if point else None,
         "weather_location_id": weather_location,
+        "latest_pm25_ug_m3": latest[0] if latest else None,
+        "latest_pm25_at": latest[1] if latest else None,
     }
 
 
@@ -279,10 +308,11 @@ class MongoRepository:
             ids = [row["_id"] for row in rows[:limit]]
             mapped = {row["_id"]: row.get("weather_location_id")
                       for row in database.station_weather.find({"_id": {"$in": ids}})}
-            return rows, mapped
+            latest_map = _latest_pm25(database, ids)
+            return rows, mapped, latest_map
 
-        rows, mapped = self._guard(read)
-        items = [station_view(row, mapped.get(row["_id"])) for row in rows[:limit]]
+        rows, mapped, latest_map = self._guard(read)
+        items = [station_view(row, mapped.get(row["_id"]), latest_map.get(row["_id"])) for row in rows[:limit]]
         reason = None
         if not items:
             reason = ("the experiment database has no station catalog" if scope == "experiment"

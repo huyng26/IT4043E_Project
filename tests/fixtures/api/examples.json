@@ -418,6 +418,8 @@
    "data": [
     {
      "country_code": "VN",
+     "latest_pm25_at": "2026-03-01T11:00:00Z",
+     "latest_pm25_ug_m3": 40.1,
      "latitude": 21.03,
      "locality": "Demo",
      "longitude": 105.85,
@@ -429,6 +431,8 @@
     },
     {
      "country_code": "VN",
+     "latest_pm25_at": "2026-03-01T11:00:00Z",
+     "latest_pm25_ug_m3": 39.3,
      "latitude": 21.05,
      "locality": "Demo",
      "longitude": 105.88,

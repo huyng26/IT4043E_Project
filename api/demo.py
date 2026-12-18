@@ -81,16 +81,29 @@ class MemoryRepository:
 
     def stations(self, *, scope, run_id, country, query, limit, after):
         term = (query or "").lower()
+        data = self._scope(scope, run_id)
         rows = [
-            s for s in sorted(self._scope(scope, run_id).stations, key=lambda s: s["station_id"])
+            s for s in sorted(data.stations, key=lambda s: s["station_id"])
             if (not country or s["country_code"] == country)
             and (not term or query == s["station_id"]
                  or any(term in (s.get(field) or "").lower() for field in ("name", "locality")))
         ]
         rows, following = _page(rows, after, limit, "station_id")
-        return {"status": "ready" if rows else "empty",
-                "reason": None if rows else "no station matches",
-                "rows": rows, "next_after": following}
+        enriched = []
+        for s in rows:
+            usable_rows = [
+                r for r in data.pm25.get(s["station_id"], [])
+                if r.get("usable") and r.get("value_ug_m3") is not None
+            ]
+            latest_row = max(usable_rows, key=lambda r: r["hour_start"], default=None)
+            enriched.append({
+                **s,
+                "latest_pm25_ug_m3": latest_row["value_ug_m3"] if latest_row else None,
+                "latest_pm25_at": latest_row["hour_start"] if latest_row else None,
+            })
+        return {"status": "ready" if enriched else "empty",
+                "reason": None if enriched else "no station matches",
+                "rows": enriched, "next_after": following}
 
     def station(self, *, scope, run_id, station_id):
         if station_id not in {s["station_id"] for s in self._scope(scope, run_id).stations}:

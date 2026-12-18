@@ -57,6 +57,8 @@ class Station(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     weather_location_id: str | None = None
+    latest_pm25_ug_m3: float | None = Field(None, description="Latest usable PM2.5 reading (µg/m³)")
+    latest_pm25_at: Utc | None = None
 
 
 class Pm25Row(BaseModel):
