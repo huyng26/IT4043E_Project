@@ -100,7 +100,11 @@ describe("monitoring", () => {
       const address = new URL(target, "https://test.example");
       if (address.pathname === "/api/v1/stations") {
         const active = address.searchParams.get("scope") === "experiment";
-        return Response.json({ ...examples.stations.response, data: active ? [runStation] : [north, south] });
+        return Response.json({
+          ...examples.stations.response,
+          page: { limit: 1000, next_cursor: null },
+          data: active ? [runStation] : [north, south],
+        });
       }
       return original(target, init);
     });
