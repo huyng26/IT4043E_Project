@@ -52,6 +52,7 @@ from ml.quality_features import (
     history_features,
 )
 from streaming.batch_input import BatchContext, check_name
+from database.fusion import FUSED_PREFIX, SOURCE_PRIORITY
 from streaming.quality.coverage import SUPPORTED_CADENCE_SECONDS
 from streaming.quality.rules_v2 import WEATHER_UNITS
 
@@ -174,6 +175,68 @@ def read_products(spark: SparkSession, directory: str, origins: OriginSpec | Non
         high = origins.last + (max(HORIZONS) + 1) * HOUR
         pm25, weather = _date_bounds(pm25, low, high), _date_bounds(weather, low, high)
     return pm25, weather
+
+
+FUSED = "fused"
+
+
+def station_links(context: BatchContext) -> list[tuple[str, str]]:
+    """Station -> city grid point (weather location), one link per station."""
+    links: dict[str, str] = {}
+    for row in sorted(context.mappings, key=lambda m: (m["station_id"], m["model"])):
+        links.setdefault(row["station_id"], row["location_id"])
+    return sorted(links.items())
+
+
+def fused_context(context: BatchContext) -> BatchContext:
+    """The context plus a weather mapping for every ``fused:<location>`` station."""
+    import copy
+
+    extra = {}
+    for row in context.mappings:
+        key = row["location_id"].split(":", 1)[1] if ":" in row["location_id"] else row["location_id"]
+        extra[(FUSED_PREFIX + key, row["model"])] = {
+            "station_id": FUSED_PREFIX + key, "location_id": row["location_id"], "model": row["model"]}
+    fused = copy.copy(context)
+    fused.mappings = [*context.mappings, *extra.values()]
+    return fused
+
+
+def fuse_pm25(spark: SparkSession, pm25: DataFrame, context: BatchContext) -> DataFrame:
+    """One series per city grid point: per hour the usable row of the best source.
+
+    Cascade order is ``database.fusion.SOURCE_PRIORITY`` (openaq > waqi >
+    open-meteo-aq); the Python reference is ``database.fusion.fuse_hours``.
+    Stations without a weather mapping cannot be placed in a city and are dropped.
+    """
+    links = spark.createDataFrame(station_links(context), "station_id string, location_id string")
+    rank = F.coalesce(*[F.when(F.col("station_id").startswith(source + ":"), F.lit(order))
+                        for source, order in SOURCE_PRIORITY.items()],
+                      F.lit(len(SOURCE_PRIORITY)))
+    best = Window.partitionBy("location_id", "hour_start").orderBy(
+        F.col("usable").desc(), F.col("_rank"), F.col("station_id"))
+    columns = pm25.columns
+    return (
+        pm25.join(F.broadcast(links), "station_id")
+        .withColumn("_rank", rank)
+        .withColumn("_n", F.row_number().over(best))
+        .where(F.col("_n") == 1)
+        .withColumn("station_id", F.concat(
+            F.lit(FUSED_PREFIX), F.regexp_replace("location_id", "^[^:]*:", "")))
+        .select(*columns)
+    )
+
+
+def select_pm25_source(pm25: DataFrame, source: str | None) -> DataFrame:
+    """Keep the stations of one PM2.5 source (station ids are ``<source>:<id>``).
+
+    ``None`` keeps every source. ``fused`` is handled by ``fuse_pm25`` instead.
+    """
+    if not source or source == FUSED:
+        return pm25
+    if ":" in source or not source.strip():
+        raise ValueError("pm25 source must be a bare source name such as open-meteo-aq")
+    return pm25.where(F.col("station_id").startswith(source + ":"))
 
 
 def generation_info(spark: SparkSession, directory: str) -> dict[str, Any] | None:
@@ -438,6 +501,7 @@ def write_features(
     spark: SparkSession, *, products: str, context: BatchContext, output: str,
     origins: OriginSpec, targets_products: str | None = None, weather_model: str | None = None,
     overwrite: bool = False, extra_manifest: Mapping[str, Any] | None = None,
+    pm25_source: str | None = None,
 ) -> dict[str, Any]:
     """Build, save and describe one feature version; returns the manifest."""
     from pyspark.storagelevel import StorageLevel
@@ -451,8 +515,14 @@ def write_features(
         raise FileExistsError(f"{manifest_path} exists: a feature version is immutable; "
                               "use a new --output or --overwrite")
     pm25, weather = read_products(spark, products, origins)
-    targets = (read_products(spark, targets_products, origins)[0]
-               if targets_products else None)
+    targets = read_products(spark, targets_products, origins)[0] if targets_products else None
+    if pm25_source == FUSED:
+        pm25 = fuse_pm25(spark, pm25, context)
+        targets = fuse_pm25(spark, targets, context) if targets is not None else None
+        context = fused_context(context)
+    else:
+        pm25 = select_pm25_source(pm25, pm25_source)
+        targets = select_pm25_source(targets, pm25_source) if targets is not None else None
     dims = dimensions(spark, context, weather_model)
     optimised = build_features(pm25, weather, dims, origins, targets=targets)
     naive = build_features(pm25, weather, dims, origins, targets=targets, optimised=False)
@@ -492,6 +562,7 @@ def write_features(
             "mapping_version": dims.mapping_version,
             "catalog_version": dims.catalog_version,
             "weather_model": weather_model,
+            "pm25_source": pm25_source or None,
         },
         "columns": {"keys": KEY_COLUMNS, "numeric": NUMERIC_FEATURES, "labels": LABEL_COLUMNS},
         "counts": {k: int(v or 0) for k, v in counts.items()},
@@ -515,6 +586,9 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--mapping-file", required=True, help="frozen station-weather mapping")
     result.add_argument("--catalog-file", help="frozen coverage catalog (optional)")
     result.add_argument("--weather-model", help="use only this weather model for every station")
+    result.add_argument("--pm25-source",
+                        help="'fused' = one series per city (openaq > waqi > open-meteo-aq); "
+                             "or one source such as openaq; default: every station as is")
     result.add_argument("--output", required=True, help="<features root>/<feature_version>")
     result.add_argument("--origins", required=True, help="START/END[/STEP_HOURS], END exclusive")
     result.add_argument("--overwrite", action="store_true")
@@ -535,7 +609,8 @@ def main(argv: list[str] | None = None) -> int:
             spark, products=args.products, context=context, output=args.output,
             origins=OriginSpec.parse(args.origins),
             targets_products=args.targets_products or None,
-            weather_model=args.weather_model or None, overwrite=args.overwrite)
+            weather_model=args.weather_model or None, overwrite=args.overwrite,
+            pm25_source=args.pm25_source or None)
     finally:
         spark.stop()
     print(json.dumps({k: manifest[k] for k in ("feature_version", "counts")}))
