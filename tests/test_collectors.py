@@ -23,7 +23,7 @@ from collectors import http
 from collectors.catalog import pm25_sensor_ids, select_city_stations, station_city_key
 from collectors.http import HTTPClient, SourceHTTPError, reset_seconds
 from collectors.openaq import OpenAQ, adapt_measurement, coverage_report
-from collectors.service import stage_latest
+from collectors.service import recover_pending, stage_latest
 from collectors.settings import load_settings
 from models import MeasurementEvent
 from streaming.measurements import parse_measurement
@@ -444,7 +444,8 @@ class CitySelectionTests(unittest.TestCase):
 
 
 class StageLatestGuardTests(unittest.TestCase):
-    def test_allow_new_jobs_false_skips_ensure_job(self):
+    @staticmethod
+    def _recording_store(pending=()):
         class RecordingStore:
             def __init__(self):
                 self.ensured = []
@@ -452,6 +453,9 @@ class StageLatestGuardTests(unittest.TestCase):
                 self.dispatched = []
                 self.enqueued = []
                 self.finished = []
+
+            def pending_responses(self, _source=None):
+                return list(pending)
 
             def remember_latest_snapshot(self, *_args):
                 return True
@@ -474,8 +478,11 @@ class StageLatestGuardTests(unittest.TestCase):
             def finish_response(self, request_id):
                 self.finished.append(request_id)
 
-        store = RecordingStore()
-        response = http.Response(
+        return RecordingStore()
+
+    @staticmethod
+    def _latest_response(request_id="req-1", context=None):
+        return http.Response(
             "openaq",
             "https://api.openaq.org/v3/parameters/2/latest",
             {},
@@ -492,13 +499,48 @@ class StageLatestGuardTests(unittest.TestCase):
             "{}",
             {},
             COLLECTED,
-            "req-1",
+            request_id,
+            context=context,
         )
-        stage_latest(store, response, {"id": 2, "name": "pm25", "units": "µg/m³"}, allow_new_jobs=False)
+
+    def test_allow_new_jobs_false_skips_ensure_job(self):
+        store = self._recording_store()
+        response = self._latest_response()
+        stage_latest(
+            store, response, {"id": 2, "name": "pm25", "units": "µg/m³"}, allow_new_jobs=False
+        )
         self.assertEqual(store.ensured, [])
         self.assertEqual(store.requested, ["openaq:sensor:42"])
         self.assertEqual(len(store.enqueued), 1)
         self.assertEqual(store.finished, ["req-1"])
+
+    def test_recover_pending_respects_allow_new_jobs_override_and_context(self):
+        parameter = {"id": 2, "name": "pm25", "units": "µg/m³"}
+        page_without_flag = self._latest_response(
+            "req-override",
+            context={"kind": "openaq_latest", "parameter": parameter},
+        )
+        store_override = self._recording_store([page_without_flag])
+        self.assertEqual(recover_pending(store_override, "openaq", allow_new_jobs=False), 1)
+        self.assertEqual(store_override.ensured, [])
+        self.assertEqual(store_override.requested, ["openaq:sensor:42"])
+        self.assertEqual(len(store_override.enqueued), 1)
+        self.assertEqual(store_override.finished, ["req-override"])
+
+        page_with_flag = self._latest_response(
+            "req-context",
+            context={
+                "kind": "openaq_latest",
+                "parameter": parameter,
+                "allow_new_jobs": False,
+            },
+        )
+        store_context = self._recording_store([page_with_flag])
+        self.assertEqual(recover_pending(store_context, "openaq"), 1)
+        self.assertEqual(store_context.ensured, [])
+        self.assertEqual(store_context.requested, ["openaq:sensor:42"])
+        self.assertEqual(len(store_context.enqueued), 1)
+        self.assertEqual(store_context.finished, ["req-context"])
 
 
 if __name__ == "__main__":

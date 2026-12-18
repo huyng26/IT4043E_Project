@@ -168,7 +168,7 @@ def stage_weather(store, response, location, model):
     return envelopes
 
 
-def recover_pending(store, source=None):
+def recover_pending(store, source=None, *, allow_new_jobs=None):
     """Rebuild the outbox from captured responses with the original provenance."""
     recovered = 0
     for page in store.pending_responses(source):
@@ -200,7 +200,12 @@ def recover_pending(store, source=None):
                 # The rejected response was durably enqueued; a fresh poll can proceed.
                 pass
         elif context["kind"] == "openaq_latest":
-            stage_latest(store, page, context["parameter"])
+            allow = (
+                allow_new_jobs
+                if allow_new_jobs is not None
+                else context.get("allow_new_jobs", True)
+            )
+            stage_latest(store, page, context["parameter"], allow_new_jobs=allow)
         else:
             raise ValueError(
                 "unknown captured response context; manual inspection required"

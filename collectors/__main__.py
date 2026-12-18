@@ -182,7 +182,15 @@ def main(argv=None):
         elif args.command == "status":
             output = store.status()
         elif args.command == "recover":
-            output = {"recovered_responses": recover_pending(store)}
+            allow_new_jobs = not (
+                config["openaq"].get("one_station_per_city")
+                or config["openaq"].get("pm25_only")
+            )
+            output = {
+                "recovered_responses": recover_pending(
+                    store, allow_new_jobs=allow_new_jobs
+                )
+            }
         elif args.command == "migrate":
             with MongoDB() as legacy:
                 output = migrate_envelopes(

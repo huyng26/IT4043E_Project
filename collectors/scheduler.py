@@ -141,6 +141,12 @@ class Crawler:
             }
         return now() + timedelta(seconds=settings["reconcile_interval_seconds"]), {}
 
+    def _allow_new_latest_jobs(self):
+        return not (
+            self.config["openaq"].get("one_station_per_city")
+            or self.config["openaq"].get("pm25_only")
+        )
+
     def _latest(self, client, job):
         parameter = job["payload"]["parameter"]
         checkpoint = job["checkpoint"]
@@ -150,17 +156,18 @@ class Crawler:
         page_number = (
             checkpoint.get("next_page", 1) if checkpoint.get("datetime_min") else 1
         )
-        allow_new_jobs = not (
-            self.config["openaq"].get("one_station_per_city")
-            or self.config["openaq"].get("pm25_only")
-        )
+        allow_new_jobs = self._allow_new_latest_jobs()
         for response in client.pages(
             f"parameters/{parameter['id']}/latest",
             start_page=page_number,
             previous_fingerprint=checkpoint.get("last_page_hash")
             if checkpoint.get("datetime_min")
             else None,
-            context={"kind": "openaq_latest", "parameter": parameter},
+            context={
+                "kind": "openaq_latest",
+                "parameter": parameter,
+                "allow_new_jobs": allow_new_jobs,
+            },
             datetime_min=scan_min,
         ):
             stage_latest(
@@ -246,7 +253,9 @@ class Crawler:
             self.store.mongodb, job, self.config["scheduler"]["lease_seconds"]
         ) as lease:
             try:
-                recover_pending(self.store, source)
+                recover_pending(
+                    self.store, source, allow_new_jobs=self._allow_new_latest_jobs()
+                )
                 http = self.http_factory(source)
                 next_run, checkpoint = self.execute(job, http)
                 lease.check()
