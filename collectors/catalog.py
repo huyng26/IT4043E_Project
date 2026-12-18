@@ -3,6 +3,7 @@
 import logging
 from datetime import timedelta
 
+from collectors.air_quality import modeled_station
 from collectors.storage import now
 from streaming.measurements import digest, timestamp
 
@@ -67,6 +68,57 @@ def select_city_stations(stations, *, cutoff_iso=None):
     return [(key, item[1], item[2]) for key, item in chosen.items()]
 
 
+def ensure_air_quality(store, config, location_id, station=None):
+    """Modeled PM2.5 station + poll job for one weather grid point (if enabled)."""
+    settings = config.get("air_quality") or {}
+    if not settings.get("enabled") or not location_id:
+        return None
+    location = store.get_weather_location(location_id)
+    if location is None:
+        return None
+    payload = modeled_station(location, settings["domain"], station)
+    existing = store.get_station(payload["station_id"])
+    if existing is None or existing.get("provider_payload") != payload:
+        store.save_grid_station(payload)
+        store.enqueue_catalog("grid_station_metadata", payload)
+    job_id = f"air_quality:{location_id}"
+    store.ensure_job(
+        job_id,
+        "open-meteo",
+        "air_quality",
+        {"location_id": location_id},
+        priority=20,
+        enabled=True,
+    )
+    return job_id
+
+
+def origin_summary(station):
+    """City labels a linked WAQI/modeled station inherits from its OpenAQ station."""
+    if not station:
+        return None
+    return {
+        key: station.get(key)
+        for key in ("_id", "name", "locality", "country_code", "city_id", "timezone")
+    }
+
+
+def ensure_waqi(store, config, location_id, station=None):
+    """Hourly WAQI nearest-station job for one city grid point (if enabled)."""
+    if not (config.get("waqi") or {}).get("enabled") or not location_id:
+        return None
+    job_id = f"waqi:{location_id}"
+    store.ensure_job(
+        job_id,
+        "waqi",
+        "feed",
+        {"location_id": location_id, "origin": origin_summary(station)},
+        priority=25,
+        enabled=True,
+    )
+    return job_id
+
+
 def register_parameter(store, parameter, config=None):
     store.save_parameter(parameter)
     store.enqueue_catalog("parameter_metadata", parameter)
@@ -122,6 +174,8 @@ def register_station(store, payload, config, generation=None):
                 "weather",
                 {"location_id": location_id},
             )
+            ensure_air_quality(store, config, location_id, station)
+            ensure_waqi(store, config, location_id, station)
     return station
 
 
@@ -140,6 +194,9 @@ def sync_city_selection(store, config):
     projection = {
         "_id": 1,
         "source_id": 1,
+        "name": 1,
+        "city_id": 1,
+        "timezone": 1,
         "country_code": 1,
         "locality": 1,
         "is_mobile": 1,
@@ -150,7 +207,8 @@ def sync_city_selection(store, config):
         "provider_payload.sensors": 1,
     }
     candidates = db.stations.find(
-        {"is_mobile": False, "parameter_names": "pm25"}, projection
+        {"source": "openaq", "is_mobile": False, "parameter_names": "pm25"},
+        projection,
     ).batch_size(500)
     if one_per_city:
         selected = select_city_stations(candidates, cutoff_iso=cutoff_iso)
@@ -177,6 +235,14 @@ def sync_city_selection(store, config):
         f"weather:{loc['location_id']}"
         for loc in config["weather"].get("locations", [])
     }
+    selected_aq_job_ids, selected_waqi_job_ids = set(), set()
+    for loc in config["weather"].get("locations", []):
+        job_id = ensure_air_quality(store, config, loc["location_id"])
+        if job_id:
+            selected_aq_job_ids.add(job_id)
+        job_id = ensure_waqi(store, config, loc["location_id"])
+        if job_id:
+            selected_waqi_job_ids.add(job_id)
     weather_metadata_enqueued = 0
     handled_stations = set()
 
@@ -207,6 +273,16 @@ def sync_city_selection(store, config):
                     priority=20,
                     enabled=True,
                 )
+                aq_job = f"air_quality:{loc_id}"
+                if aq_job not in selected_aq_job_ids:
+                    # First selected station of a grid cell names its modeled point.
+                    aq_job = ensure_air_quality(store, config, loc_id, station)
+                    if aq_job:
+                        selected_aq_job_ids.add(aq_job)
+                if f"waqi:{loc_id}" not in selected_waqi_job_ids:
+                    waqi_job = ensure_waqi(store, config, loc_id, station)
+                    if waqi_job:
+                        selected_waqi_job_ids.add(waqi_job)
                 if existing_weather.get(station["_id"]) != loc_id:
                     full = db.stations.find_one(
                         {"_id": station["_id"]}, {"provider_payload": 1}
@@ -258,8 +334,28 @@ def sync_city_selection(store, config):
         keep_ids=selected_weather_job_ids if weather_enabled else [],
         priority=20,
     )
+    aq_enabled = weather_enabled and bool(
+        (config.get("air_quality") or {}).get("enabled")
+    )
+    air_quality_reconcile = store.reconcile_enabled_jobs(
+        source="open-meteo",
+        kinds=["air_quality"],
+        keep_ids=selected_aq_job_ids if aq_enabled else [],
+        priority=20,
+    )
+    waqi_enabled = weather_enabled and bool((config.get("waqi") or {}).get("enabled"))
+    waqi_reconcile = store.reconcile_enabled_jobs(
+        source="waqi",
+        kinds=["feed"],
+        keep_ids=selected_waqi_job_ids if waqi_enabled else [],
+        priority=25,
+    )
     summary = {
         "selected_stations": len(station_ids),
+        "selected_waqi_points": len(selected_waqi_job_ids),
+        "waqi_jobs": waqi_reconcile,
+        "selected_air_quality_points": len(selected_aq_job_ids),
+        "air_quality_jobs": air_quality_reconcile,
         "selected_sensors": len(selected_sensor_job_ids),
         "selected_weather_locations": len(selected_weather_job_ids),
         "sensor_jobs": sensor_reconcile,

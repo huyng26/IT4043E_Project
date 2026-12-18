@@ -4,7 +4,9 @@ import logging
 import math
 from datetime import timedelta
 
+from collectors.air_quality import adapt_air_quality, station_id as aq_station_id
 from collectors.openaq import adapt_measurement
+from collectors.waqi import adapt_feed
 from collectors.storage import now, rejected_envelope
 from collectors.weather import adapt_weather, fetch_weather
 from streaming.measurements import digest, parse_measurement, timestamp, utc_time
@@ -168,6 +170,49 @@ def stage_weather(store, response, location, model):
     return envelopes
 
 
+def stage_air_quality(store, response, location, domain):
+    key = aq_station_id(location["location_id"])
+    try:
+        envelopes = adapt_air_quality(response, location, domain)
+    except ValueError as error:
+        store.enqueue(
+            response,
+            "rejected",
+            "air_quality_raw",
+            key,
+            rejected_envelope(response.payload, response, error, station_id=key),
+        )
+        store.finish_response(response.request_id)
+        raise
+    for index, envelope in enumerate(envelopes):
+        envelope["raw_response_id"] = response.request_id
+        store.enqueue(response, index, "air_quality_raw", key, envelope)
+    store.finish_response(response.request_id)
+    return envelopes
+
+
+def stage_waqi(store, response, location, max_distance_km):
+    """Stage the nearest station's reading; ``(envelopes, data, status)``."""
+    key = f"waqi:{location['location_id']}"
+    try:
+        envelopes, data, status = adapt_feed(response, location, max_distance_km)
+    except ValueError as error:
+        store.enqueue(
+            response,
+            "rejected",
+            "air_quality_raw",
+            key,
+            rejected_envelope(response.payload, response, error, location_id=location["location_id"]),
+        )
+        store.finish_response(response.request_id)
+        raise
+    for index, envelope in enumerate(envelopes):
+        envelope["raw_response_id"] = response.request_id
+        store.enqueue(response, index, "air_quality_raw", envelope["station_id"], envelope)
+    store.finish_response(response.request_id)
+    return envelopes, data, status
+
+
 def recover_pending(store, source=None, *, allow_new_jobs=None):
     """Rebuild the outbox from captured responses with the original provenance."""
     recovered = 0
@@ -196,6 +241,19 @@ def recover_pending(store, source=None, *, allow_new_jobs=None):
         elif context["kind"] == "weather":
             try:
                 stage_weather(store, page, context["location"], context["model"])
+            except ValueError:
+                # The rejected response was durably enqueued; a fresh poll can proceed.
+                pass
+        elif context["kind"] == "waqi":
+            try:
+                stage_waqi(
+                    store, page, context["location"], context.get("max_distance_km", 25)
+                )
+            except ValueError:
+                pass
+        elif context["kind"] == "air_quality":
+            try:
+                stage_air_quality(store, page, context["location"], context["domain"])
             except ValueError:
                 # The rejected response was durably enqueued; a fresh poll can proceed.
                 pass

@@ -6,9 +6,12 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, timedelta
 
+from collectors.air_quality import fetch_air_quality
 from collectors.catalog import (
+    ensure_air_quality,
+    ensure_waqi,
     is_last_page,
     register_station,
     sync_catalog,
@@ -19,10 +22,13 @@ from collectors.openaq import OpenAQ
 from collectors.service import (
     collect_sensor,
     recover_pending,
+    stage_air_quality,
     stage_latest,
+    stage_waqi,
     stage_weather,
 )
 from collectors.storage import now
+from collectors.waqi import fetch_feed, station_metadata
 from collectors.weather import fetch_weather
 from streaming.measurements import timestamp
 
@@ -70,6 +76,11 @@ class Crawler:
         self._turn, self._turn_lock = 0, threading.Lock()
 
     def _http(self, source):
+        if source == "waqi":
+            token = os.getenv("WAQI_TOKEN", "").strip()
+            if not token:
+                raise ValueError("set WAQI_TOKEN in .env before WAQI collection")
+            return HTTPClient(source, self.store, token, query_auth="token")
         key = os.getenv("OPENAQ_API_KEY", "").strip() if source == "openaq" else None
         if source == "openaq" and not key:
             raise ValueError(
@@ -93,6 +104,8 @@ class Crawler:
                     "weather",
                     {"location_id": location["location_id"]},
                 )
+                ensure_air_quality(self.store, self.config, location["location_id"])
+                ensure_waqi(self.store, self.config, location["location_id"])
         if self.config["openaq"].get("one_station_per_city") or self.config[
             "openaq"
         ].get("pm25_only"):
@@ -211,9 +224,99 @@ class Crawler:
         )
         return now() + timedelta(seconds=settings["poll_seconds"]), {}
 
+    def _air_quality(self, http, job):
+        location = self.store.get_weather_location(job["payload"]["location_id"])
+        if location is None:
+            raise ValueError("air quality location no longer exists")
+        settings = dict(self.config["air_quality"])
+        previous = self.store.progress(job["_id"])
+        if previous:
+            # Re-read every hour since the last success: polls overlap, gaps refill.
+            gap = math.ceil(
+                (now() - previous["completed_until"]).total_seconds() / 86400
+            )
+            settings["past_days"] = max(settings["past_days"], gap + 1)
+            if settings["past_days"] > 92:
+                raise ValueError(
+                    "air quality gap exceeds API history; run backfill-air-quality"
+                )
+        response = fetch_air_quality(http, location, settings)
+        envelopes = stage_air_quality(
+            self.store, response, location, settings["domain"]
+        )
+        self.store.complete(
+            job["_id"],
+            response.collected_at,
+            records=len(envelopes),
+            domain=settings["domain"],
+        )
+        return now() + timedelta(seconds=settings["poll_seconds"]), {}
+
+    def _air_quality_backfill(self, http, job):
+        """One archive chunk (<= 31 days) per turn; dormant once the range is done."""
+        payload, checkpoint = job["payload"], dict(job["checkpoint"])
+        location = self.store.get_weather_location(payload["location_id"])
+        if location is None:
+            raise ValueError("air quality location no longer exists")
+        start, end = payload["start"], payload["end"]
+        if start.tzinfo is None:
+            start, end = start.replace(tzinfo=UTC), end.replace(tzinfo=UTC)
+        cursor = checkpoint.get("cursor", start)
+        if cursor.tzinfo is None:
+            cursor = cursor.replace(tzinfo=UTC)
+        if cursor >= end:
+            return now() + timedelta(days=36500), {"cursor": end, "complete": True}
+        stop = min(end, cursor + timedelta(days=31))
+        settings = self.config["air_quality"]
+        response = fetch_air_quality(
+            http,
+            location,
+            settings,
+            start_date=cursor.date(),
+            end_date=(stop - timedelta(seconds=1)).date(),
+        )
+        envelopes = stage_air_quality(self.store, response, location, settings["domain"])
+        self.store.complete(job["_id"], stop, records=len(envelopes), window_start=cursor)
+        if stop < end:
+            return now(), {"cursor": stop}
+        return now() + timedelta(days=36500), {"cursor": stop, "complete": True}
+
+    def _waqi(self, http, job):
+        location = self.store.get_weather_location(job["payload"]["location_id"])
+        if location is None:
+            raise ValueError("WAQI city location no longer exists")
+        settings = self.config["waqi"]
+        response = fetch_feed(http, location, settings["max_distance_km"])
+        envelopes, data, status = stage_waqi(
+            self.store, response, location, settings["max_distance_km"]
+        )
+        station = None
+        if envelopes:
+            payload = station_metadata(data, location, job["payload"].get("origin"))
+            station = payload["station_id"]
+            existing = self.store.get_station(station)
+            if existing is None or existing.get("provider_payload") != payload:
+                self.store.save_grid_station(payload)
+                self.store.enqueue_catalog("grid_station_metadata", payload)
+        self.store.complete(
+            job["_id"],
+            response.collected_at,
+            records=len(envelopes),
+            status=status,
+            station_id=station,
+            last_period_end=envelopes[0]["period_end"] if envelopes else None,
+        )
+        return now() + timedelta(seconds=settings["poll_seconds"]), {}
+
     def execute(self, job, http):
+        if job["kind"] == "feed":
+            return self._waqi(http, job)
         if job["kind"] == "weather":
             return self._weather(http, job)
+        if job["kind"] == "air_quality":
+            return self._air_quality(http, job)
+        if job["kind"] == "air_quality_backfill":
+            return self._air_quality_backfill(http, job)
         client = OpenAQ(http, self.config["openaq"]["page_size"])
         if job["kind"] == "catalog":
             checkpoint, finished = sync_catalog(client, self.store, self.config, job)
@@ -322,13 +425,20 @@ class Crawler:
                     )
                     self.stop.wait(self.config["scheduler"]["retry_seconds"])
 
+        def worker_count(source):
+            if source == "openaq":
+                return self.config["openaq"]["worker_count"]
+            if source == "waqi":
+                return self.config["waqi"]["worker_count"]
+            count = self.config["weather"]["worker_count"]
+            air_quality = self.config.get("air_quality") or {}
+            if air_quality.get("enabled"):
+                # Weather and modeled PM2.5 jobs share the open-meteo queue and budget.
+                count += air_quality["worker_count"]
+            return count
+
         workers = [
-            (
-                source,
-                self.config["openaq" if source == "openaq" else "weather"][
-                    "worker_count"
-                ],
-            )
+            (source, worker_count(source))
             for source in sources
             if source != "open-meteo" or self.config["weather"]["enabled"]
         ]
