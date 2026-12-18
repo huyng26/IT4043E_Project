@@ -74,4 +74,20 @@ describe("station map", () => {
     expect(screen.getByRole("button", { name: "Đà Nẵng Central" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Tokyo" })).toBeTruthy();
   });
+
+  it("colors markers by latest PM2.5 severity and renders the legend", async () => {
+    const good = { ...central, latest_pm25_ug_m3: 8.2 };
+    const unhealthy = { ...tokyo, latest_pm25_ug_m3: 95.4 };
+    render(<StationMap
+      stations={[good, unhealthy]}
+      selected={good}
+      latest={latest}
+      onChoose={() => {}}
+    />);
+    expect(screen.getByLabelText("PM2.5 color scale")).toBeTruthy();
+    const goodMarker = await screen.findByRole("button", { name: "Đà Nẵng Central" });
+    const unhealthyMarker = screen.getByRole("button", { name: "Tokyo" });
+    expect(goodMarker.className).toContain("pm25-good");
+    expect(unhealthyMarker.className).toContain("pm25-unhealthy");
+  });
 });

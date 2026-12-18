@@ -1,6 +1,6 @@
 import { divIcon, layerGroup, marker, type Map as LeafletMap, type Marker } from "leaflet";
 import { useEffect, useRef } from "react";
-import { stationName, type StationPlace } from "./stations";
+import { placePm25, pm25Level, stationName, type StationPlace } from "./stations";
 
 type ChooseStation = (stationId: string) => void;
 
@@ -13,7 +13,9 @@ function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
   const station = place.stations[0];
   const multiple = place.stations.length > 1;
   const title = multiple ? `${place.stations.length} stations at this location` : stationName(station);
-  const size = multiple ? 34 : 26;
+  const size = multiple ? 20 : 11;
+  const value = placePm25(place);
+  const level = pm25Level(value);
 
   const badge = document.createElement("span");
   badge.setAttribute("aria-hidden", "true");
@@ -25,11 +27,17 @@ function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
     keyboard: true,
     icon: divIcon({
       html: badge,
-      className: multiple ? "station-pin station-pin-group" : "station-pin",
+      className: `${multiple ? "station-pin station-pin-group" : "station-pin"} pm25-${level.key}`,
       iconSize: [size, size],
       iconAnchor: [size / 2, size / 2],
     }),
   });
+  const summary = value !== null
+    ? `${multiple ? `${place.stations.length} stations · up to` : `${title} ·`} ${value.toFixed(1)} µg/m³ (${level.label})`
+    : multiple
+      ? title
+      : `${title} · No recent PM2.5`;
+  pin.bindTooltip(summary, { direction: "top", offset: [0, -6] });
   let iconElement: HTMLElement | undefined;
 
   function activateWithKeyboard(event: KeyboardEvent) {
@@ -82,6 +90,13 @@ function stationChoices(place: StationPlace, onChoose: ChooseStation): HTMLEleme
     button.textContent = stationName(station);
     button.addEventListener("click", () => onChoose(station.station_id));
     item.append(button);
+    const value = station.latest_pm25_ug_m3;
+    if (value != null && Number.isFinite(value)) {
+      const reading = document.createElement("span");
+      reading.className = "station-choice-pm25";
+      reading.textContent = `${value.toFixed(1)} µg/m³`;
+      item.append(reading);
+    }
     list.append(item);
   }
   return list;

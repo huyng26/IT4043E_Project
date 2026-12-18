@@ -1,5 +1,6 @@
 import { CRS, latLngBounds, map as leafletMap, type Map as LeafletMap } from "leaflet";
 import { useEffect, useRef, useState } from "react";
+import { countryOf } from "./filters";
 import type { StationPlace } from "./stations";
 
 const WORLD_BOUNDS = latLngBounds([[-90, -180], [90, 180]]);
@@ -49,22 +50,30 @@ export function fitPlaces(map: LeafletMap, places: StationPlace[]) {
   map.fitBounds(bounds, {
     animate: false,
     padding: [32, 32],
-    maxZoom: 8,
+    maxZoom: 6,
   });
 }
 
-export function useStationCamera(map: LeafletMap | null, places: StationPlace[], selectedId: string) {
-  const previous = useRef<{ map: LeafletMap; geometry: string; selectedId: string } | null>(null);
+export function useStationCamera(
+  map: LeafletMap | null,
+  places: StationPlace[],
+  selectedId: string,
+  focusCountry = "",
+) {
+  const previous = useRef<{ map: LeafletMap; geometry: string; selectedId: string; focusCountry: string } | null>(null);
 
   useEffect(() => {
     if (!map) return;
 
     const geometry = places.map(({ key }) => key).sort().join(";");
     const state = previous.current;
-    if (state?.map !== map || state.geometry !== geometry) {
+    if (state?.map !== map || state.geometry !== geometry || state.focusCountry !== focusCountry) {
       // Catalog refreshes usually return a new array with the same locations.
-      // Fit only new geometry, so regular refreshes preserve manual navigation.
-      fitPlaces(map, places);
+      // Fit only new geometry or country focus, so regular refreshes preserve manual navigation.
+      const targets = focusCountry
+        ? places.filter((place) => place.stations.some((station) => countryOf(station) === focusCountry))
+        : places;
+      fitPlaces(map, targets.length ? targets : places);
     } else if (state.selectedId !== selectedId) {
       const place = places.find(({ stations }) => stations.some((station) => station.station_id === selectedId));
       if (place) {
@@ -73,6 +82,6 @@ export function useStationCamera(map: LeafletMap | null, places: StationPlace[],
       }
     }
 
-    previous.current = { map, geometry, selectedId };
-  }, [map, places, selectedId]);
+    previous.current = { map, geometry, selectedId, focusCountry };
+  }, [map, places, selectedId, focusCountry]);
 }

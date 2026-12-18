@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getAllPages, getJson, url, useApi } from "./api";
 import { nationName, ZoneContext, type Zone } from "./format";
+import { dedupeStations } from "./map/stations";
 import type { ComparisonSummary, Reply, Station } from "./types";
 import { Notice, Select, StationPicker } from "./ui";
 import { Comparison } from "./views/Comparison";
@@ -72,7 +73,7 @@ export function App() {
   const stations = useApi<Reply<Station[]>>(
     url("/api/v1/stations", { scope, run_id: runId, limit: 1000 }), refresh, getAllPages<Station>,
   );
-  const catalog = stations.data?.data ?? [];
+  const catalog = useMemo(() => dedupeStations(stations.data?.data ?? []), [stations.data]);
   const nationOptions = useMemo<[string, string][]>(() => {
     const counts = new Map<string, number>();
     for (const s of catalog) {
@@ -154,6 +155,7 @@ export function App() {
             {...filters}
             station={station!}
             catalog={catalog}
+            nation={nation}
             onChooseStation={chooseMapStation}
           />
         )

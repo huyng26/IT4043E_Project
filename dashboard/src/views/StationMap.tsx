@@ -7,7 +7,7 @@ import { Card, Select } from "../ui";
 import { filterLocations, mapCountries } from "../map/filters";
 import { useLandLayer } from "../map/land";
 import { useStationMarkers } from "../map/markers";
-import { groupLocations, locateStation, locateStations, stationName } from "../map/stations";
+import { groupLocations, locateStation, locateStations, PM25_LEVELS, stationName } from "../map/stations";
 import { fitPlaces, useMapViewport, useStationCamera } from "../map/viewport";
 import "./station-map.css";
 
@@ -15,10 +15,11 @@ interface StationMapProps {
   stations: Station[];
   selected: Station;
   latest: Load<Reply<Latest>>;
+  nation?: string;
   onChoose: (stationId: string) => void;
 }
 
-export function StationMap({ stations, selected, latest, onChoose }: StationMapProps) {
+export function StationMap({ stations, selected, latest, nation = "", onChoose }: StationMapProps) {
   const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [country, setCountry] = useState("");
@@ -31,9 +32,10 @@ export function StationMap({ stations, selected, latest, onChoose }: StationMapP
   const selectedLocation = locateStation(selected);
   const selectedVisible = visible.some(({ station }) => station.station_id === selected.station_id);
   const unmapped = stations.length - locations.length;
+  const focusCountry = country || nation;
 
   useStationMarkers(map, places, selected.station_id, onChoose);
-  useStationCamera(map, places, selected.station_id);
+  useStationCamera(map, places, selected.station_id, focusCountry);
 
   return (
     <Card
@@ -84,6 +86,15 @@ export function StationMap({ stations, selected, latest, onChoose }: StationMapP
           <button type="button" aria-label="Zoom out" disabled={!map} onClick={() => map?.zoomOut()}>−</button>
           <button type="button" disabled={!map} onClick={() => map && fitPlaces(map, places)}>Fit stations</button>
         </div>
+      </div>
+      <div className="station-map-legend" aria-label="PM2.5 color scale">
+        <span>PM2.5 (µg/m³):</span>
+        {PM25_LEVELS.map((level) => (
+          <span key={level.key} className="station-map-legend-item">
+            <span className={`station-map-swatch pm25-${level.key}`} aria-hidden="true" />
+            {level.label}{level.range !== level.label ? ` (${level.range})` : ""}
+          </span>
+        ))}
       </div>
       <div className="station-map-footer">
         <span>{visible.length} visible · {locations.length} of {stations.length} stations mapped</span>

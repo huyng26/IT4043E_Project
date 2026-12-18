@@ -9,6 +9,7 @@ import { StationMap } from "./StationMap";
 type Props = Filters & {
   station: Station;
   catalog: Station[];
+  nation?: string;
   onChooseStation: (stationId: string) => void;
 };
 
@@ -21,6 +22,7 @@ export function Monitoring({
   days,
   refresh,
   catalog,
+  nation = "",
   onChooseStation,
 }: Props) {
   const format = useTime();
@@ -87,6 +89,7 @@ export function Monitoring({
         stations={catalog}
         selected={station}
         latest={latest}
+        nation={nation}
         onChoose={onChooseStation}
       />
       {readings}

@@ -110,26 +110,55 @@
 .station-pin {
   display: grid;
   place-items: center;
-  border: 2px solid var(--surface);
+  border: 1.5px solid var(--surface);
   border-radius: 50%;
   background-color: var(--map-marker);
-  box-shadow: 0 1px 6px #0006;
+  box-shadow: 0 1px 3px #0005;
   color: var(--map-marker-text);
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 700;
 }
 
 .station-pin:not(.station-pin-group) span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
+  display: none;
 }
 
+.station-pin.pm25-good, .station-map-swatch.pm25-good { background-color: #16a34a; }
+.station-pin.pm25-moderate, .station-map-swatch.pm25-moderate { background-color: #eab308; color: #1f2937; }
+.station-pin.pm25-sensitive, .station-map-swatch.pm25-sensitive { background-color: #f97316; }
+.station-pin.pm25-unhealthy, .station-map-swatch.pm25-unhealthy { background-color: #dc2626; }
+.station-pin.pm25-very-unhealthy, .station-map-swatch.pm25-very-unhealthy { background-color: #9333ea; }
+.station-pin.pm25-hazardous, .station-map-swatch.pm25-hazardous { background-color: #7f1d1d; }
+.station-pin.pm25-unknown, .station-map-swatch.pm25-unknown { background-color: #64748b; }
+
 .station-pin.is-selected {
-  background-color: var(--map-current);
-  outline: 2px solid var(--map-current);
+  outline: 2.5px solid var(--ink);
   outline-offset: 1px;
+  box-shadow: 0 0 0 4px #ffffffcc, 0 2px 8px #0008;
+}
+
+.station-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.station-map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.station-map-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #0002;
+  flex: none;
 }
 
 .station-pin:focus-visible {
@@ -144,7 +173,20 @@
   list-style: none;
 }
 
+.station-map-choices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .station-map-choices button {
-  width: 100%;
+  flex: 1;
   text-align: left;
+}
+
+.station-choice-pm25 {
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
 }
