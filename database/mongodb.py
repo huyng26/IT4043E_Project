@@ -20,6 +20,8 @@ from database.documents import (
     order_time,
 )
 from database.schema import INDEXES, VALIDATORS
+
+PROVIDER_NAMES = {"open-meteo-aq": "Open-Meteo Air Quality", "waqi": "World Air Quality Index"}
 from streaming.measurements import digest, timestamp, utc_time
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -132,6 +134,76 @@ class MongoDB:
         )
         for sensor in payload.get("sensors", []):
             self.save_sensor(sensor, document)
+        return document
+
+    def save_grid_station(self, payload):
+        """A PM2.5 station linked to one city grid point (modeled or a WAQI station).
+
+        The first link wins: a WAQI station nearest to two city points stays mapped to
+        the first one, so each station feeds exactly one fused city series.
+        """
+        lat, lon = payload["latitude"], payload["longitude"]
+        document = {
+            "_id": payload["station_id"],
+            "schema_version": 2,
+            "source": payload["source"],
+            "source_id": payload["location_id"],
+            "name": payload.get("name"),
+            "country_code": payload.get("country_code"),
+            "city_id": payload.get("city_id"),
+            "locality": payload.get("locality"),
+            "timezone": payload.get("timezone"),
+            "is_mobile": False,
+            "is_monitor": not payload.get("is_modeled", True),
+            "is_modeled": payload.get("is_modeled", True),
+            "geo": geo_point({"latitude": lat, "longitude": lon}),
+            "provider": {
+                "name": PROVIDER_NAMES.get(payload["source"], payload["source"]),
+                "domain": payload.get("domain"),
+            },
+            "licenses": None,
+            "parameter_names": ["pm25"],
+            "derived_from_station": payload.get("derived_from_station"),
+            "provider_payload": payload,
+            "last_seen_at": now(),
+        }
+        self.db.stations.update_one(
+            {"_id": document["_id"]},
+            {"$set": document, "$setOnInsert": {"first_seen_at": now()}},
+            upsert=True,
+        )
+        self.db.sensors.update_one(
+            {"_id": f"{payload['source']}:{payload['sensor_id']}"},
+            {
+                "$set": {
+                    "schema_version": 2,
+                    "source": payload["source"],
+                    "source_id": payload["sensor_id"],
+                    "station_id": document["_id"],
+                    "location_id": payload["location_id"],
+                    "country_code": document["country_code"],
+                    "city_id": document["city_id"],
+                    "name": "pm25 " + str(payload.get("domain")),
+                    "parameter": {"name": "pm25", "units": "µg/m³"},
+                    "expected_period_seconds": 3600,
+                    "provider_payload": payload,
+                    "last_seen_at": now(),
+                },
+                "$setOnInsert": {"first_seen_at": now()},
+            },
+            upsert=True,
+        )
+        self.db.station_weather.update_one(
+            {"_id": document["_id"]},
+            {
+                "$setOnInsert": {
+                    "schema_version": 2,
+                    "station_id": document["_id"],
+                    "weather_location_id": payload["location_id"],
+                }
+            },
+            upsert=True,
+        )
         return document
 
     def save_sensor(self, payload, station):

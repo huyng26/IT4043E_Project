@@ -9,6 +9,11 @@ from models import canonical_json, digest, timestamp, utc_time
 from streaming.source_contracts import validate_weather
 
 TOPICS = ("air_quality_raw", "weather_raw", "air_quality_latest", "source_catalog")
+# Hourly PM2.5 sources accepted on air_quality_raw, in cascade order: OpenAQ
+# stations, WAQI stations (AQI converted to µg/m³) and modeled Open-Meteo (CAMS).
+# All use the same MeasurementEvent v1 envelope.
+PM25_SOURCES = ("openaq", "waqi", "open-meteo-aq")
+GRID_STATION_SOURCES = ("waqi", "open-meteo-aq")
 
 
 def reject_constant(value):
@@ -104,6 +109,8 @@ def validate_catalog(envelope):
             or type(envelope["weather_enabled"]) is not bool
         ):
             raise ValueError("invalid weather mapping policy")
+    elif kind == "grid_station_metadata":
+        validate_grid_station(payload)
     elif kind == "weather_location_metadata":
         if not isinstance(payload["location_id"], str) or not payload["location_id"]:
             raise ValueError("invalid weather location ID")
@@ -117,6 +124,26 @@ def validate_catalog(envelope):
                 raise ValueError("invalid weather coordinates")
     else:
         raise ValueError("unknown catalog record type")
+
+
+def validate_grid_station(payload):
+    if payload.get("source") not in GRID_STATION_SOURCES:
+        raise ValueError("grid station source must be one of " + ", ".join(GRID_STATION_SOURCES))
+    if type(payload.get("is_modeled", True)) is not bool:
+        raise ValueError("grid station is_modeled must be boolean")
+    for field in ("station_id", "sensor_id", "location_id", "domain"):
+        if not isinstance(payload.get(field), str) or not payload[field]:
+            raise ValueError(f"grid station {field} must be a nonempty string")
+    if not payload["station_id"].startswith(payload["source"] + ":"):
+        raise ValueError("grid station_id must be source-qualified")
+    for field, bound in (("latitude", 90), ("longitude", 180)):
+        value = payload[field]
+        if (
+            type(value) not in (int, float)
+            or not math.isfinite(value)
+            or not -bound <= value <= bound
+        ):
+            raise ValueError("invalid grid station coordinates")
 
 
 def prepare_record(record):
@@ -139,8 +166,8 @@ def prepare_record(record):
         )
     topic = record["topic"]
     if topic == "air_quality_raw":
-        if envelope.get("source") != "openaq":
-            raise ValueError("air-quality source must be openaq")
+        if envelope.get("source") not in PM25_SOURCES:
+            raise ValueError("air-quality source must be one of " + ", ".join(PM25_SOURCES))
         measurement_document(envelope)
     elif topic == "weather_raw":
         validate_weather(envelope)
@@ -193,6 +220,8 @@ class EventProcessor:
                     )
             elif kind == "parameter_metadata":
                 self.repository.save_parameter(payload)
+            elif kind == "grid_station_metadata":
+                self.repository.save_grid_station(payload)
             else:
                 self.repository.save_manual_weather_location(payload)
 
