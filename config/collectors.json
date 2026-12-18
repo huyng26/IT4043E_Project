@@ -16,6 +16,12 @@
     "one_station_per_city": true,
     "active_within_days": 7
   },
+  "waqi": {
+    "enabled": true,
+    "poll_seconds": 3600,
+    "worker_count": 2,
+    "max_distance_km": 25
+  },
   "weather": {
     "enabled": true,
     "poll_seconds": 10800,
@@ -25,6 +31,14 @@
     "past_days": 2,
     "forecast_days": 2,
     "locations": []
+  },
+  "air_quality": {
+    "enabled": true,
+    "domain": "cams_global",
+    "poll_seconds": 21600,
+    "past_days": 3,
+    "worker_count": 1,
+    "daily_request_budget": 10000
   },
   "scheduler": {
     "idle_seconds": 5,
