@@ -36,9 +36,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -e ".[api]" httpx
+      # collectors: test_source_cascade drives the city-history route over collector code.
+      - run: python -m pip install -e ".[api,collectors]" httpx
       - name: API contract tests
-        run: python -m unittest -v tests.test_api_core tests.test_api_routes
+        # tests/ on the path for the shared ml_support helpers.
+        env:
+          PYTHONPATH: tests
+        run: >-
+          python -m unittest -v tests.test_api_core tests.test_api_routes
+          tests.test_forecast_api tests.test_source_cascade
 
   dashboard:
     runs-on: ubuntu-latest
