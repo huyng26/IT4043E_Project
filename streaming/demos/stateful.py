@@ -352,14 +352,29 @@ def run_stateful_demo(
         .option("checkpointLocation", checkpoint_dir)
         .foreachBatch(on_batch)
     )
-    query_result = run_streaming_query(
-        spark,
-        writer,
-        fallback_df=stateful_df,
-        available_now=available_now,
-        max_seconds=max_seconds,
-        trigger_seconds=trigger_seconds,
-    )
+    # With ProcessingTimeTimeout, Spark 3.5 asks for another no-data batch after every
+    # batch (a timeout might be due), so an availableNow query never terminates. For a
+    # drain-and-exit run, turn no-data batches off for this query only: processing-time
+    # timeouts then fire in the next data batch. The conf is read when the query starts.
+    drains = available_now or max_seconds is None or max_seconds <= 0
+    no_data_key = "spark.sql.streaming.noDataMicroBatches.enabled"
+    previous = spark.conf.get(no_data_key, None)
+    if drains and timeout_mode == "processing":
+        spark.conf.set(no_data_key, "false")
+    try:
+        query_result = run_streaming_query(
+            spark,
+            writer,
+            fallback_df=stateful_df,
+            available_now=available_now,
+            max_seconds=max_seconds,
+            trigger_seconds=trigger_seconds,
+        )
+    finally:
+        if previous is None:
+            spark.conf.unset(no_data_key)
+        else:
+            spark.conf.set(no_data_key, previous)
 
     state_metrics = extract_state_operator_metrics(query_result["recentProgress"])
     progress = {
