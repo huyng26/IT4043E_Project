@@ -5,7 +5,7 @@ import math
 from datetime import UTC
 
 from database.documents import measurement_document
-from models import canonical_json, digest, timestamp, utc_time
+from models import canonical_json, digest, utc_time
 from streaming.source_contracts import validate_weather
 
 TOPICS = ("air_quality_raw", "weather_raw", "air_quality_latest", "source_catalog")
