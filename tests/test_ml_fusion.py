@@ -6,9 +6,8 @@ Spark test; skipped without PySpark (run it in the Spark test container).
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from database.fusion import fuse_hours
-
 try:
+    from database.fusion import fuse_hours
     from pyspark.sql import SparkSession
 
     from ml import features
