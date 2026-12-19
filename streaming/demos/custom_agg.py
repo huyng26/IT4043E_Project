@@ -122,12 +122,19 @@ def daily_coverage_weighted_pm25(df: Any) -> Any:
         & F.col("station_id").isNotNull()
         & F.col("day").isNotNull()
     )
-    return pm25_only.groupBy("station_id", "day").agg(
+    keys = ["station_id", "day"]
+    # Spark rejects a grouped-aggregate pandas_udf in the same agg() as built-in
+    # aggregates (INVALID_PANDAS_UDF_PLACEMENT), so compute the two separately on the
+    # same groups and join them back on the group key.
+    weighted = pm25_only.groupBy(*keys).agg(
         cw_udf(F.col("value_ug_m3"), F.col("coverage")).alias("cw_pm25_day"),
+    )
+    native = pm25_only.groupBy(*keys).agg(
         F.avg("value_ug_m3").alias("unweighted_mean_pm25"),
         F.avg("coverage").alias("mean_coverage"),
         F.count("value_ug_m3").alias("usable_hours"),
     )
+    return weighted.join(native, keys)
 
 
 def rolling_window_coverage_weighted_pm25(df: Any, *, window_hours: int = 24) -> Any:
