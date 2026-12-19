@@ -75,10 +75,13 @@ def build_classify_pandas_udf():
     from pyspark.sql import functions as F
     from pyspark.sql import types as T
 
+    # Fields must be nullable: Arrow hands pandas struct columns back as nullable, and
+    # Spark 3.5 fails the task when the returned schema differs from the declared one
+    # ("Invalid schema from pandas_udf"). The function never returns nulls.
     schema = T.StructType(
         [
-            T.StructField("pm25_band", T.StringType(), False),
-            T.StructField("is_usable", T.BooleanType(), False),
+            T.StructField("pm25_band", T.StringType(), True),
+            T.StructField("is_usable", T.BooleanType(), True),
         ]
     )
 
