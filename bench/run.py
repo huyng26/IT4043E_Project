@@ -18,7 +18,6 @@ clear the operating-system page cache. Use ``--reps`` of at least 3 to see varia
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 import time
@@ -386,7 +385,7 @@ def caching(b):
 
 
 def plans(b):
-    F, spark = _F(), b.spark
+    F = _F()
     cases, a, results = [], {}, {}
     hourly = lambda: b.read("hourly")  # noqa: E731
     stations = lambda: b.read("stations")  # noqa: E731
@@ -439,7 +438,7 @@ def plans(b):
 
     # d) Parquet pushdown and column pruning, on a copy clustered by station so that the
     # row-group statistics of each file cover a narrow station range
-    clustered = b.derived_table("hourly-by-station", lambda: hourly().repartitionByRange(
+    b.derived_table("hourly-by-station", lambda: hourly().repartitionByRange(
         16, "station_id").sortWithinPartitions("station_id", "hour_start"))
     pushed_filter = (F.col("station_id") == "openaq:3") & (F.col("value_ug_m3") > 20)
 
@@ -496,7 +495,7 @@ def plans(b):
 
 
 def joins(b):
-    F, spark = _F(), b.spark
+    F = _F()
     cases, a, results = [], {}, {}
     conf = {"spark.sql.adaptive.enabled": False, "spark.sql.autoBroadcastJoinThreshold": -1,
             "spark.sql.shuffle.partitions": 16,
@@ -543,7 +542,7 @@ def joins(b):
 
 
 def shuffle_partitions(b):
-    F, spark = _F(), b.spark
+    F = _F()
     cases, a, results = [], {}, {}
 
     def build():

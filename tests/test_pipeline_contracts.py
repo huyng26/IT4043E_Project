@@ -18,7 +18,7 @@ from collectors.service import recover_pending, stage_latest, stage_measurements
 from collectors.storage import CollectorStore, rejected_envelope
 from collectors.weather import VARIABLES, adapt_weather
 from models import canonical_json
-from streaming.processing import EventProcessor, prepare_record
+from streaming.processing import EventProcessor
 
 
 COLLECTED = datetime(2026, 1, 1, 6, tzinfo=UTC)
