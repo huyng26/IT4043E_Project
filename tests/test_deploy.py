@@ -359,7 +359,9 @@ class ManifestTests(unittest.TestCase):
         for name in self.workloads:
             pod = self.pod(name)
             for volume in pod.get("volumes", []):
-                if "configMap" in volume:
+                # An optional ConfigMap (e.g. quality-reports) is created by the operator
+                # outside kustomize; the pod still starts without it.
+                if "configMap" in volume and not volume["configMap"].get("optional"):
                     self.assertIn(volume["configMap"]["name"], config_maps, name)
             for container in self.containers(pod):
                 for source in container.get("envFrom", []):
@@ -745,6 +747,7 @@ class StationMapMonitoringTests(unittest.TestCase):
         )
 
 
+@unittest.skipUnless(importlib.util.find_spec("yaml"), "needs PyYAML: pip install '.[deploy]'")
 class HistoryAndMonitoringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
