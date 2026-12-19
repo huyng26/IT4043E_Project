@@ -36,9 +36,43 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -e ".[api]" httpx
+      # collectors: test_source_cascade drives the city-history route over collector code.
+      - run: python -m pip install -e ".[api,collectors]" httpx
       - name: API contract tests
-        run: python -m unittest -v tests.test_api_core tests.test_api_routes
+        # tests/ on the path for the shared ml_support helpers.
+        env:
+          PYTHONPATH: tests
+        run: >-
+          python -m unittest -v tests.test_api_core tests.test_api_routes
+          tests.test_forecast_api tests.test_source_cascade
+
+  spark:
+    # Local-mode PySpark: the Spark, MLlib, streaming-demo and benchmark tests skip in the
+    # other jobs. Matches the Spark image (Python 3.11, PySpark 3.5.8 on Java 17).
+    # GraphFrames tests still skip here: the jar is only in Dockerfile.spark.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -e ".[streaming,ml,bench,collectors,deploy]"
+      - name: Unit and Spark tests
+        # tests/ on PYTHONPATH so Python workers can import the shared test helpers
+        # (speed_support, ml_support) used inside foreachBatch and UDFs.
+        env:
+          PYTHONPATH: tests
+          PYSPARK_PYTHON: python
+          PYSPARK_DRIVER_PYTHON: python
+          # Opt in to the Spark Parquet tests of the raw archive (tests/test_archive.py).
+          URBAN_AIR_SPARK_TESTS: "1"
+        run: python -m unittest discover -s tests -v
 
   dashboard:
     runs-on: ubuntu-latest

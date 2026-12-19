@@ -7,7 +7,7 @@ The Spark job runs these same functions on partitions (tests/test_speed_spark.py
 import json
 import random
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from batch_support import hour, live, pm25, rich_live, weather, wrapped
 from speed_support import (

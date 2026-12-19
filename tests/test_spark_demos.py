@@ -198,20 +198,26 @@ class WatermarkDemoTests(SparkDemosTestCase):
             ],
             mtime=base_mtime,
         )
-        # Batch 1 (wm=08:15): late-within (09:30, KEPT), late-beyond (07:30, DROPPED), dup d1 (DROPPED)
+        # Since Spark 3.4 a batch drops late rows against the watermark of the batch
+        # before it, so batch 1 still filters with the initial watermark (0) and the
+        # late-beyond event has to arrive in batch 2, once 08:15 is the late-row bound.
+        # Batch 1 (watermark 08:15, late-row bound 0): late-within (09:30, KEPT), dup d1 (DROPPED)
         _write_jsonl(
             src / "01_late.json",
             [
                 _event("d2", "openaq:1", "2026-01-02T09:30:00Z", 15.0),
-                _event("d3", "openaq:1", "2026-01-02T07:30:00Z", 999.0),
                 _event("d1", "openaq:1", "2026-01-02T10:15:00Z", 20.0),
             ],
             mtime=base_mtime + 10,
         )
-        # Batch 2: advance event clock to 14:30 -> end-of-batch watermark becomes 12:30
+        # Batch 2 (late-row bound 08:15): late-beyond (07:30, DROPPED); 14:30 advances the
+        # event clock -> end-of-batch watermark becomes 12:30
         _write_jsonl(
             src / "02_advance.json",
-            [_event("d4", "openaq:1", "2026-01-02T14:30:00Z", 30.0)],
+            [
+                _event("d3", "openaq:1", "2026-01-02T07:30:00Z", 999.0),
+                _event("d4", "openaq:1", "2026-01-02T14:30:00Z", 30.0),
+            ],
             mtime=base_mtime + 20,
         )
         # Batch 3 (wm=12:30): triggers append emission of finalized [09:00,10:00) and [10:00,11:00)

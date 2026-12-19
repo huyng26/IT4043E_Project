@@ -13,7 +13,7 @@ try:
         from fastapi.testclient import TestClient
 
     from api import fixtures
-    from api.demo import DemoRepository, MemoryRepository, Scope, live_scope
+    from api.demo import DemoRepository, MemoryRepository, live_scope
     from api.main import create_app
 except (ImportError, RuntimeError) as error:
     raise unittest.SkipTest("the api extra and httpx are not installed") from error

@@ -291,6 +291,21 @@ station's hourly history (~720 rows / ~12 KiB per 30 days), safely inside the
 3 GiB executor envelope. Never apply a grouped-aggregate `pandas_udf` over an
 unpartitioned global window.
 
+**Spark 3.5 behaviours the demos rely on** (found when the Spark tests first ran
+in CI; each has a test in `tests/test_spark_demos.py`):
+
+- A grouped-aggregate `pandas_udf` cannot share an `agg()` with built-in aggregates
+  (`INVALID_PANDAS_UDF_PLACEMENT`). `custom-agg` aggregates them separately and joins
+  on `(station_id, day)`.
+- A `pandas_udf` returning a struct must declare its fields nullable; Arrow returns
+  them nullable and a mismatch fails the task ("Invalid schema from pandas_udf").
+- With `ProcessingTimeTimeout`, `applyInPandasWithState` asks for a no-data batch
+  after every batch, so an `availableNow` query never ends. `stateful` turns off
+  `spark.sql.streaming.noDataMicroBatches.enabled` for drain-and-exit runs; timeouts
+  then fire in the next data batch.
+- A micro-batch drops late rows against the watermark of the *previous* batch, so a
+  row is dropped only from the second batch after the watermark has passed it.
+
 ### Running on K3s
 
 Edit `deploy/k3s/jobs/spark-demos/kustomization.yaml` (`DEMO`, `SOURCE`,
