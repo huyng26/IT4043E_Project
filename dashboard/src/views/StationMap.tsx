@@ -1,13 +1,13 @@
 import "leaflet/dist/leaflet.css";
 import { useMemo, useRef, useState } from "react";
 import type { Load } from "../api";
-import { number, useTime } from "../format";
+import { HOUR, number, useTime } from "../format";
 import type { Latest, Reply, Station } from "../types";
 import { Card, Select } from "../ui";
 import { filterLocations, mapCountries } from "../map/filters";
 import { useLandLayer } from "../map/land";
 import { useStationMarkers } from "../map/markers";
-import { groupLocations, locateStation, locateStations, PM25_LEVELS, stationName } from "../map/stations";
+import { groupLocations, locateStation, locateStations, PM25_LEVELS, STALE_AFTER_MS, stationName } from "../map/stations";
 import { fitPlaces, useMapViewport, useStationCamera } from "../map/viewport";
 import "./station-map.css";
 
@@ -119,7 +119,14 @@ function SelectedStation({ station, latest }: { station: Station; latest: Load<R
   const format = useTime();
   const location = locateStation(station);
   const reading = latest.data?.data.latest_usable;
-  const value = reading?.value_ug_m3;
+  // The hourly history stops for stations that only the global scan follows; the catalog
+  // reading (hour end) is then the newer one, and the one the marker shows.
+  const measured = reading?.value_ug_m3 != null
+    ? { value: reading.value_ug_m3, end: Date.parse(reading.hour_start) + HOUR } : null;
+  const scanned = station.latest_pm25_ug_m3 != null && station.latest_pm25_at
+    ? { value: station.latest_pm25_ug_m3, end: Date.parse(station.latest_pm25_at) } : null;
+  const newest = scanned && (!measured || scanned.end > measured.end) ? scanned : measured;
+  const old = newest !== null && Date.now() - newest.end > STALE_AFTER_MS;
   const locality = [station.locality, station.country_code].filter(Boolean).join(", ");
 
   return (
@@ -136,14 +143,15 @@ function SelectedStation({ station, latest }: { station: Station; latest: Load<R
       </div>
       <div aria-live="polite">
         <p className="station-map-label">Latest usable PM2.5</p>
-        {latest.loading && !latest.data ? (
+        {latest.loading && !latest.data && !newest ? (
           <p className="muted">Loading the reading…</p>
-        ) : latest.error ? (
+        ) : latest.error && !newest ? (
           <p className="muted">Latest reading unavailable</p>
-        ) : reading && value != null ? (
+        ) : newest ? (
           <>
-            <p className="station-map-value">{number(value, 2)} <small>µg/m³</small></p>
-            <p className="muted">Hour from {format(reading.hour_start)}</p>
+            <p className={old ? "station-map-value muted" : "station-map-value"}>{number(newest.value, 2)} <small>µg/m³</small></p>
+            <p className="muted">Hour ending {format(new Date(newest.end).toISOString())}</p>
+            {old && <p className="muted">No recent data: this reading is more than 24 hours old.</p>}
           </>
         ) : (
           <p className="muted">No usable reading</p>

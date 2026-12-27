@@ -35,6 +35,7 @@ const CODES: Record<string, string> = {
   malformed_payload: "Malformed payload",
   correction_to_null: "Correction to null",
   missing_interval: "Missing interval",
+  hourly_scan: "Not measured for hourly scan values",
 };
 
 /** Plain words for a code; "variable:flag" becomes "Variable: flag". */

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Station } from "../types";
 import { filterLocations, mapCountries } from "./filters";
-import { dedupeStations, groupLocations, locateStation, locateStations, pm25Level, stationName } from "./stations";
+import {
+  dedupeStations, groupLocations, isRecent, locateStation, locateStations, placePm25, pm25Level, stationName,
+} from "./stations";
 
 function station(id: string, fields: Partial<Station> = {}): Station {
   return {
@@ -94,6 +96,29 @@ describe("multi-source deduplication and PM2.5 severity levels", () => {
       "demo:1",
       "demo:2",
     ]);
+  });
+
+  const now = Date.parse("2026-12-25T18:00:00Z");
+  const fresh = { latest_pm25_at: "2026-12-24T18:00:00Z" };
+  const old = { latest_pm25_at: "2026-12-24T17:59:59Z" };
+
+  it("treats readings older than 24 hours, or without a time, as not recent", () => {
+    expect(isRecent(station("a", { latest_pm25_ug_m3: 5, ...fresh }), now)).toBe(true);
+    expect(isRecent(station("b", { latest_pm25_ug_m3: 5, ...old }), now)).toBe(false);
+    expect(isRecent(station("c", { latest_pm25_ug_m3: 5 }), now)).toBe(false);
+    expect(isRecent(station("d", fresh), now)).toBe(false);
+
+    const [place] = groupLocations(locateStations([
+      station("old", { latest_pm25_ug_m3: 90, ...old }), station("new", { latest_pm25_ug_m3: 7, ...fresh }),
+    ]));
+    expect(placePm25(place, now)).toBe(7);
+    expect(placePm25({ ...place, stations: [place.stations[0]] }, now)).toBeNull();
+  });
+
+  it("prefers a recent lower-priority source over an old higher-priority one", () => {
+    const point = { weather_location_id: "open-meteo:city1", latest_pm25_ug_m3: 5 };
+    const catalog = [station("openaq:1", { ...point, ...old }), station("waqi:1", { ...point, ...fresh })];
+    expect(dedupeStations(catalog, now).map((item) => item.station_id)).toEqual(["waqi:1"]);
   });
 
   it("maps PM2.5 concentrations to severity classes", () => {

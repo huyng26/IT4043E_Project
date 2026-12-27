@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getAllPages, getJson, url, useApi } from "./api";
 import { nationName, ZoneContext, type Zone } from "./format";
-import { dedupeStations } from "./map/stations";
+import { dedupeStations, modeledStation } from "./map/stations";
 import type { ComparisonSummary, Reply, Station } from "./types";
 import { Notice, Select, StationPicker } from "./ui";
 import { Comparison } from "./views/Comparison";
@@ -11,6 +11,9 @@ import { Quality } from "./views/Quality";
 
 const VIEWS = { monitoring: "Monitoring", comparison: "Comparison", quality: "Data quality", forecast: "Forecast" };
 type View = keyof typeof VIEWS;
+
+// United States stations outnumber all others together, so they start hidden.
+const isUnitedStates = (station: Station) => station.country_code?.trim().toUpperCase() === "US";
 
 export interface Filters {
   scope: "live" | "experiment";
@@ -49,6 +52,7 @@ export function App() {
   const [zone, setZone] = usePreference("zone", "UTC");
   const [source, setSource] = useState("live");
   const [nation, setNation] = useState("");
+  const [showUs, setShowUs] = useState(false);
   const [stationId, setStationId] = useState("");
   const [days, setDays] = useState(3);
   const [refresh, setRefresh] = useState(0);
@@ -73,7 +77,22 @@ export function App() {
   const stations = useApi<Reply<Station[]>>(
     url("/api/v1/stations", { scope, run_id: runId, limit: 1000 }), refresh, getAllPages<Station>,
   );
-  const catalog = useMemo(() => dedupeStations(stations.data?.data ?? []), [stations.data]);
+  // The Forecast tab lists only places with a forecast; without that list it shows all.
+  const forecasted = useApi<Reply<string[]>>(
+    view === "forecast" ? url("/api/v1/forecasts/stations", { scope, run_id: runId }) : null, refresh,
+  );
+  const allStations = useMemo(() => {
+    const all = dedupeStations(stations.data?.data ?? []);
+    const ids = new Set(forecasted.data?.data);
+    if (view !== "forecast" || !ids.size) return all;
+    return all.filter((s) => ids.has(s.station_id) || ids.has(modeledStation(s) ?? ""));
+  }, [stations.data, forecasted.data, view]);
+  const usCount = useMemo(() => allStations.filter(isUnitedStates).length, [allStations]);
+  // With nothing else to show, hiding them would only leave an empty page.
+  const canHideUs = usCount > 0 && usCount < allStations.length;
+  const catalog = useMemo(
+    () => (canHideUs && !showUs ? allStations.filter((s) => !isUnitedStates(s)) : allStations),
+    [allStations, canHideUs, showUs]);
   const nationOptions = useMemo<[string, string][]>(() => {
     const counts = new Map<string, number>();
     for (const s of catalog) {
@@ -136,6 +155,12 @@ export function App() {
             {needsStation && nationOptions.length > 1 && (
               <Select name="Nation" value={nation && nationOptions.some(([k]) => k === nation) ? nation : ""} onChange={setNation} options={nationOptions} />
             )}
+            {needsStation && canHideUs && (
+              <label className="check">
+                <input type="checkbox" checked={showUs} onChange={(event) => setShowUs(event.target.checked)} />
+                Show United States ({usCount})
+              </label>
+            )}
             {needsStation && activeCatalog.length > 0 && (
               <StationPicker stations={activeCatalog} value={station} onChange={setStationId} />
             )}
@@ -146,7 +171,9 @@ export function App() {
             <button type="button" onClick={() => setRefresh((n) => n + 1)}>Refresh</button>
           </form>
         )}
-        {needsStation && !station ? (
+        {view === "forecast" && forecasted.loading && !forecasted.data ? (
+          <p className="loading" role="status">Loading forecasts…</p>
+        ) : needsStation && !station ? (
           stations.error ? <Notice kind="error" title="Could not load stations">{stations.error.message}</Notice>
             : stations.loading ? <p className="loading" role="status">Loading stations…</p>
               : <Notice title="No station to show">{stations.data?.meta.reason ?? "The catalog is empty."}</Notice>

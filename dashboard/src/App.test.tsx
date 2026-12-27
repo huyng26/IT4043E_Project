@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Real API responses, checked against the Python contract tests.
@@ -63,6 +63,11 @@ beforeEach(() => {
     const body = path.startsWith("/api/v1/comparisons/") ? { meta: examples.comparisons.response.meta, data: comparison }
       : routes[path] ?? routes[path.slice(path.lastIndexOf("/"))];
     if (body instanceof Response) return body.clone();
+    if (path.startsWith("/api/v1/cities/")) {
+      const reply = body as { data: object[] };
+      const rows = reply.data.map((r) => ({ source: "openaq", source_station_id: examples.stations.response.data[0].station_id, ...r }));
+      return Response.json({ meta: examples.history.response.meta, data: { location_id: "x", members: [], source_hours: {}, rows } });
+    }
     return new Response(JSON.stringify(body ?? { error: { code: "not_found", message: `no ${path}` } }), { status: body ? 200 : 404 });
   });
 });
@@ -81,7 +86,10 @@ describe("monitoring", () => {
   it("uses the selected marker for readings and replaces pins when the data scope changes", async () => {
     const [base] = examples.stations.response.data;
     const north = { ...base, station_id: "live:north", name: "Live North", country_code: "VN", latitude: 21, longitude: 105 };
-    const south = { ...base, station_id: "live:south", name: "Live South", country_code: "TH", latitude: 13.75, longitude: 100.5 };
+    const south = {
+      ...base, station_id: "live:south", name: "Live South", country_code: "TH", latitude: 13.75, longitude: 100.5,
+      latest_pm25_ug_m3: 0, latest_pm25_at: "2026-03-01T08:00:00Z", // the same hour as /latest below
+    };
     const runStation = { ...base, station_id: "run:central", name: "Run Central", latitude: 16, longitude: 108 };
     const comparison = examples.comparisons.response.data[0];
     const runId = comparison.runs!.noisy.run_id;
@@ -139,6 +147,91 @@ describe("monitoring", () => {
     expect(rows.find((r) => r?.includes("09:00"))).toContain("142");
     expect(rows.find((r) => r?.includes("09:00"))).toContain("spike");
     expect(within(card).getAllByText(/rules-v2/).length).toBeGreaterThan(0);
+  });
+
+  it("marks hourly scan values and says when a station's history ends", async () => {
+    const reply = examples.history.response;
+    routes["/history"] = { ...reply, page: { limit: 1000, next_cursor: null }, data: [
+      row("2026-03-01T07:00:00Z", 22, { execution: "scan", rule_version: null }),
+    ] };
+    const { unmount } = open("monitoring");
+    const card = await screen.findByRole("region", { name: "Hourly PM2.5" });
+    expect(card.querySelector("tbody")?.textContent).toContain("Hourly scan, not quality-checked");
+    unmount();
+
+    routes["/history"] = { ...reply, page: { limit: 1000, next_cursor: null }, data: [] };
+    const old = row("2026-02-20T07:00:00Z", 22);
+    routes["/latest"] = { ...examples.latest.response, data: { latest_observation: old, latest_usable: old } };
+    open("monitoring");
+    expect(await screen.findByText(/The last hourly value of this station is from 20 Feb/)).toBeTruthy();
+  });
+
+  it("combines the sources of a live city point and names each one", async () => {
+    const [base] = examples.stations.response.data;
+    routes["/api/v1/stations"] = {
+      ...examples.stations.response, page: { limit: 1000, next_cursor: null },
+      data: [{ ...base, station_id: "openaq:1", weather_location_id: "open-meteo:x" }],
+    };
+    routes["/history"] = { data: [
+      row("2026-03-01T05:00:00Z", 20, { source: "openaq", source_station_id: "openaq:1" }),
+      row("2026-03-01T06:00:00Z", 21, { source: "openaq", source_station_id: "openaq:2" }),
+      row("2026-03-01T07:00:00Z", 9, { source: "waqi", source_station_id: "waqi:3" }),
+      row("2026-03-01T08:00:00Z", 5, { source: "open-meteo-aq", source_station_id: "open-meteo-aq:x" }),
+      row("2026-03-01T09:00:00Z", 6, { source: "open-meteo-aq", source_station_id: "open-meteo-aq:x" }),
+      // 10:00 has no value from any source.
+      row("2026-03-01T11:00:00Z", 8, { source: "waqi", source_station_id: "waqi:3" }),
+    ] };
+    const requested: string[] = [];
+    const original = fetch;
+    vi.stubGlobal("fetch", (target: string, init: RequestInit) => { requested.push(target); return original(target, init); });
+    open("monitoring");
+    const card = await screen.findByRole("region", { name: "Hourly PM2.5" });
+    expect(requested.some((path) => path.startsWith("/api/v1/cities/open-meteo%3Ax/history?scope=live"))).toBe(true);
+    const rows = [...card.querySelectorAll("tbody tr")].map((tr) => tr.textContent);
+    const at = (hour: string) => rows.find((r) => r?.includes(hour));
+    expect(at("05:00")).toContain("OpenAQ (measured)");
+    expect(at("05:00")).not.toContain("nearby");
+    expect(at("06:00")).toContain("nearby station openaq:2");
+    expect(at("07:00")).toContain("WAQI (measured)");
+    expect(at("08:00")).toContain("Open-Meteo (model estimate)");
+    // Colored pieces joined where the source changes, but not across the empty 10:00.
+    const colors = (kind: string) => [...card.querySelectorAll(kind)].map((line) => line.getAttribute("stroke"));
+    expect(colors(".segment")).toEqual(["var(--series-1)", "var(--series-2)"]);
+    expect(colors(".joint")).toEqual(["var(--series-3)", "var(--series-2)"]);
+  });
+
+  it("keeps an experiment run on the station's own series", async () => {
+    const runId = examples.comparisons.response.data[0].runs!.noisy.run_id;
+    const requested: string[] = [];
+    const original = fetch;
+    vi.stubGlobal("fetch", (target: string, init: RequestInit) => { requested.push(target); return original(target, init); });
+    open("monitoring");
+    await screen.findByRole("region", { name: "Hourly PM2.5" });
+    requested.length = 0;
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Data" }), runId);
+    await screen.findByRole("region", { name: "Hourly PM2.5" });
+    const asked = requested.filter((path) => path.includes("/history?"));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((path) => path.startsWith("/api/v1/stations/"))).toBe(true);
+  });
+
+  it("hides United States stations until asked", async () => {
+    const [base] = examples.stations.response.data;
+    routes["/api/v1/stations"] = {
+      ...examples.stations.response, page: { limit: 1000, next_cursor: null },
+      data: [
+        { ...base, station_id: "a:us", name: "Casper", country_code: "US", latitude: 42.8, longitude: -106.3, weather_location_id: null },
+        { ...base, station_id: "b:th", name: "Bangkok", country_code: "TH", latitude: 13.7, longitude: 100.5, weather_location_id: null },
+      ],
+    };
+    open("monitoring");
+    await screen.findByRole("button", { name: "Bangkok" });
+    expect(screen.queryByRole("button", { name: "Casper" })).toBeNull();
+    expect(screen.getByRole("option", { name: "All nations (1)" })).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Station" }).value).toContain("Bangkok");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show United States (1)" }));
+    expect(await screen.findByRole("button", { name: "Casper" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "All nations (2)" })).toBeTruthy();
   });
 
   it("labels demo data", async () => {
@@ -254,6 +347,22 @@ describe("quality", () => {
 });
 
 describe("forecast", () => {
+  it("lists only nations and stations that have a forecast", async () => {
+    const [base] = examples.stations.response.data;
+    const place = (id: string, name: string, country_code: string, point: string) => ({
+      ...base, station_id: id, source: "openaq", name, country_code, weather_location_id: `open-meteo:${point}`,
+    });
+    routes["/api/v1/stations"] = { ...examples.stations.response, page: { limit: 1000, next_cursor: null }, data: [
+      place("openaq:1", "Hanoi", "VN", "a"), place("openaq:2", "Berlin", "DE", "b"), place("openaq:3", "Boston", "US", "c"),
+    ] };
+    routes["/api/v1/forecasts/stations"] = { ...examples.forecasts.response, data: ["open-meteo-aq:a"] };
+    open("forecast");
+    const nations = within(await screen.findByLabelText("Nation"));
+    await waitFor(() => expect(nations.getAllByRole("option").map((o) => o.textContent))
+      .toEqual(["All nations (1)", "Vietnam (VN) · 1"]));
+    expect(screen.queryByRole("checkbox", { name: /Show United States/ })).toBeNull();
+  });
+
   it("explains why there is none and invents nothing", async () => {
     open("forecast");
     expect(await screen.findByText(/No forecast model is available yet/)).toBeTruthy();

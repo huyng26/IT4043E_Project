@@ -1,6 +1,6 @@
 // Mirrors api/schemas.py (API schema version 1).
 export type Status = "ready" | "empty" | "stale" | "recomputing" | "unavailable" | "failed";
-export type Execution = "batch" | "speed";
+export type Execution = "batch" | "speed" | "scan";
 
 export interface Meta {
   demo: boolean;
@@ -52,6 +52,16 @@ export interface Pm25Row {
   warnings: unknown[];
   execution: Execution | null;
   rule_version: string | null;
+  /** Only in a combined city series: the source and station that supplied the hour. */
+  source?: string;
+  source_station_id?: string;
+}
+
+export interface CityHistory {
+  location_id: string;
+  members: string[];
+  source_hours: Record<string, number>;
+  rows: Pm25Row[];
 }
 
 export interface Latest {

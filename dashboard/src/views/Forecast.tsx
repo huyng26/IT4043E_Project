@@ -2,6 +2,7 @@ import type { Filters } from "../App";
 import { url, useApi } from "../api";
 import { Chart, Table, hours } from "../Chart";
 import { HOUR, number, stationPlace, useTime } from "../format";
+import { modeledStation } from "../map/stations";
 import type { Forecast as Row, Reply, Station } from "../types";
 import { Card, Loaded, Notice, StatusChip, Tile } from "../ui";
 import { ForecastMetrics } from "./ForecastMetrics";
@@ -10,12 +11,13 @@ const FORECAST_HOURS = 24;
 
 export function Forecast({ scope, runId, station, refresh }: Filters & { station: Station }) {
   const format = useTime();
-  const target = url("/api/v1/forecasts", {
-    scope,
-    run_id: runId,
-    station_id: station.station_id,
-  });
-  const load = useApi<Reply<Row[]>>(target, refresh);
+  const target = (id: string) => url("/api/v1/forecasts", { scope, run_id: runId, station_id: id });
+  const own = useApi<Reply<Row[]>>(target(station.station_id), refresh);
+  // A sensor without its own forecast shows the one of its city point, labelled as such.
+  const modeled = scope === "live" && own.data?.data.length === 0 ? modeledStation(station) : null;
+  const fallback = useApi<Reply<Row[]>>(modeled && target(modeled), refresh);
+  const useFallback = modeled !== null && (fallback.loading || Boolean(fallback.data?.data.length));
+  const load = useFallback ? fallback : own;
 
   return (
     <Loaded load={load} what="forecasts">
@@ -31,6 +33,11 @@ export function Forecast({ scope, runId, station, refresh }: Filters & { station
             >
               {first ? (
                 <>
+                  {useFallback && (
+                    <p className="lead">
+                      This forecast is for modelled PM2.5 in this area, not for this sensor's own readings.
+                    </p>
+                  )}
                   {meta.reason && <p className="lead">{meta.reason}</p>}
                   <dl className="tiles">
                     <Tile name="Forecast origin" value={format(first.origin)} />

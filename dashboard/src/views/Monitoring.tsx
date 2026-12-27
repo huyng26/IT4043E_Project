@@ -1,5 +1,5 @@
 import type { Filters } from "../App";
-import { getAllPages, url, useApi } from "../api";
+import { getAllPages, getPm25History, url, useApi } from "../api";
 import { Chart, hours, segments } from "../Chart";
 import { HOUR, duration, label, number, percent, stationPlace, useTime } from "../format";
 import type { Latest, Pm25Row, Reply, Station, WeatherRow } from "../types";
@@ -12,6 +12,13 @@ type Props = Filters & {
   nation?: string;
   onChooseStation: (stationId: string) => void;
 };
+
+// Priority order of the combined city series (database/fusion.py).
+const SOURCES = [
+  { id: "openaq", label: "OpenAQ (measured)", color: "var(--series-1)" },
+  { id: "waqi", label: "WAQI (measured)", color: "var(--series-3)" },
+  { id: "open-meteo-aq", label: "Open-Meteo (model estimate)", color: "var(--series-2)" },
+];
 
 const WEATHER = ["temperature_2m", "relative_humidity_2m", "wind_speed_10m"];
 
@@ -37,8 +44,14 @@ export function Monitoring({
   const start = end === null ? null : end - days * 24 * HOUR;
   const window = start === null ? null : { start: new Date(start).toISOString(), end: new Date(end!).toISOString() };
   const ready = latest.data && window;
+  // Live data fills gaps from the other sources of the city point. An experiment
+  // run keeps the station's own series, so that injected faults stay visible.
+  const combined = scope === "live" && !!station.weather_location_id;
   const history = useApi<Reply<Pm25Row[]>>(
-    ready ? url(`${base}/history`, { scope, run_id: runId, ...window, limit: 1000 }) : null, refresh, getAllPages);
+    !ready ? null
+      : combined ? url(`/api/v1/cities/${encodeURIComponent(station.weather_location_id!)}/history`, { scope, run_id: runId, ...window })
+        : url(`${base}/history`, { scope, run_id: runId, ...window, limit: 1000 }),
+    refresh, getPm25History);
   const weather = useApi<Reply<WeatherRow[]>>(
     ready && station.weather_location_id
       ? url("/api/v1/weather", { scope, run_id: runId, location_id: station.weather_location_id, ...window, limit: 1000 })
@@ -62,13 +75,13 @@ export function Monitoring({
                   note={meta.source_age_seconds == null ? meta.source_age_reason : "Since the observed hour ended"} />
                 <Tile name="Sensor coverage" value={observed?.coverage == null ? "Unknown" : percent(observed.coverage)}
                   note={observed?.coverage == null ? observed?.coverage_reason : `${observed.observation_count} observation${observed.observation_count === 1 ? "" : "s"} in the hour`} />
-                <Tile name="Processed by" value={observed?.execution === "speed" ? "Speed layer" : observed?.execution === "batch" ? "Batch" : "Unknown"}
-                  note={observed?.execution === "speed" ? "Provisional until the next batch" : observed?.rule_version ?? undefined} />
+                <Tile name="Processed by" value={observed?.execution === "speed" ? "Speed layer" : observed?.execution === "batch" ? "Batch" : observed?.execution === "scan" ? "Hourly scan" : "Unknown"}
+                  note={observed?.execution === "speed" ? "Provisional until the next batch" : observed?.execution === "scan" ? "Not quality-checked" : observed?.rule_version ?? undefined} />
               </dl>
             </Card>
             {!window ? <Notice title="No observations in this run" /> : (
               <Loaded load={history} what="hourly history">
-                {(reply) => <History reply={reply} start={start!} end={end!} />}
+                {(reply) => <History reply={reply} last={observed?.hour_start} start={start!} end={end!} station={station} combined={combined} />}
               </Loaded>
             )}
             {station.weather_location_id && window && (
@@ -97,13 +110,15 @@ export function Monitoring({
   );
 }
 
-function History({ reply, start, end }: { reply: Reply<Pm25Row[]>; start: number; end: number }) {
+function History({ reply, last, start, end, station, combined }: {
+  reply: Reply<Pm25Row[]>; last?: string; start: number; end: number; station: Station; combined: boolean;
+}) {
   const format = useTime();
   const byHour = new Map(reply.data.map((row) => [Date.parse(row.hour_start), row]));
   const times = hours(start, end);
   const rows = times.map((t) => byHour.get(t) ?? null);
   const values = rows.map((row) => (row?.usable ? row.value_ug_m3 : null));
-  const provisional = rows.map((row) => row?.execution === "speed");
+  const provisional = rows.map((row) => row?.execution === "speed" || row?.execution === "scan");
   // The hour still in progress is not missing yet.
   const now = Date.now();
   const missing = times.map((t, i) => values[i] === null && t + HOUR <= now);
@@ -111,7 +126,18 @@ function History({ reply, start, end }: { reply: Reply<Pm25Row[]>; start: number
     : row.status === "recomputing" ? "Recomputing"
       : row.usable ? "" : label(row.reason ?? "value not usable");
   const warn = (row: Pm25Row | null) => row?.warnings.length ? `Warning: ${row.warnings.map((w) => label(typeof w === "string" ? w : "statistical warning").toLowerCase()).join(", ")}` : "";
-  const path = (row: Pm25Row | null) => row?.execution === "speed" ? "Speed layer, provisional" : row?.execution === "batch" ? "Batch" : "–";
+  // A city point can have several OpenAQ stations; never pass one off as another.
+  const origin = (row: Pm25Row | null) => {
+    if (!row?.source) return "–";
+    const name = SOURCES.find((s) => s.id === row.source)?.label ?? row.source;
+    const neighbour = station.station_id.startsWith(`${row.source}:`) && row.source_station_id !== station.station_id;
+    return neighbour ? `${name}, nearby station ${row.source_station_id}` : name;
+  };
+  const series = !combined
+    ? [{ id: "pm25", label: "PM2.5", color: "var(--series-1)", values, hollow: provisional }]
+    : SOURCES.filter((s) => rows.some((row) => row?.usable && row.source === s.id))
+      .map((s) => ({ ...s, values: values.map((v, i) => (rows[i]?.source === s.id ? v : null)), hollow: provisional }));
+  const path = (row: Pm25Row | null) => row?.execution === "speed" ? "Speed layer, provisional" : row?.execution === "batch" ? "Batch" : row?.execution === "scan" ? "Hourly scan, not quality-checked" : "–";
   const rail = rows.map((row, i) => {
     if (row?.status === "recomputing") return { glyph: "↻", label: "Recomputing: a newer input arrived" };
     if (row && !row.usable) return { glyph: "✕", label: `Not usable: ${explain(row)}` };
@@ -119,29 +145,34 @@ function History({ reply, start, end }: { reply: Reply<Pm25Row[]>; start: number
     return missing[i] && !row ? { glyph: "○", label: "No observation arrived" } : null;
   });
   if (!reply.data.length)
-    return <Card title="Hourly PM2.5"><Notice title="No observations in this period">{reply.meta.reason}</Notice></Card>;
+    return <Card title="Hourly PM2.5"><Notice title="No observations in this period">{
+      last && Date.parse(last) < start
+        ? `The last hourly value of this station is from ${format(last)}. Choose a longer period to see it.`
+        : reply.meta.reason}</Notice></Card>;
 
   const gaps = segments(missing.map((m, i) => (m && !rows[i] ? 1 : null)));
   const events = rows.map((row, i) => ({ row, i, mark: rail[i] })).filter((e) => e.row && e.mark);
   return (
     <>
-      <Card title="Hourly PM2.5" note="Station mean in µg/m³. Shaded hours have no usable value, and the line stops there.">
+      <Card title="Hourly PM2.5" note={combined
+        ? "One value per hour in µg/m³ for the station's city point: OpenAQ first, then WAQI, then the Open-Meteo model estimate. The color shows the source. Shaded hours have no usable value from any source."
+        : "Station mean in µg/m³. Shaded hours have no usable value, and the line stops there."}>
         <Chart
           label="Hourly PM2.5" unit="µg/m³" times={times} gaps={missing} rail={rail.some(Boolean) ? rail : undefined} height={300}
-          series={[{ id: "pm25", label: "PM2.5", color: "var(--series-1)", values, hollow: provisional }]}
-          notes={(i) => rows[i] ? [path(rows[i])] : []}
+          series={series} exclusive={combined}
+          notes={(i) => rows[i] ? [...(combined ? [`Source: ${origin(rows[i])}`] : []), path(rows[i])] : []}
           table={{
-            head: ["Hour", "PM2.5 (µg/m³)", "Status", "Coverage", "Processed by", "Rules"],
+            head: ["Hour", "PM2.5 (µg/m³)", ...(combined ? ["Source"] : []), "Status", "Coverage", "Processed by", "Rules"],
             rows: times.map((t, i) => {
               const row = rows[i];
-              return [format(t), number(values[i]), missing[i] || row ? explain(row) || warn(row) || "OK" : "In progress",
+              return [format(t), number(values[i]), ...(combined ? [origin(row)] : []), missing[i] || row ? explain(row) || warn(row) || "OK" : "In progress",
                 row?.coverage == null ? row?.coverage_reason ?? "–" : percent(row.coverage), path(row), row?.rule_version ?? "–"];
             }).reverse(),
           }}
         />
         <ul className="legend keys">
           <li><span className="swatch gapkey" aria-hidden="true" /> No usable value</li>
-          <li><span className="swatch hollow" aria-hidden="true" /> Provisional (speed layer)</li>
+          <li><span className="swatch hollow" aria-hidden="true" /> Provisional (speed layer or hourly scan)</li>
           <li><span aria-hidden="true">○</span> No observation arrived</li>
           <li><span aria-hidden="true">↻</span> Recomputing</li>
           <li><span aria-hidden="true">✕</span> Received but not usable</li>
