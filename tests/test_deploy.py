@@ -256,7 +256,8 @@ class ManifestTests(unittest.TestCase):
         for name in self.workloads:
             pod = self.pod(name)
             self.assertIs(pod["enableServiceLinks"], False, name)
-            self.assertIn(pod["serviceAccountName"], ("app", "spark-driver"), name)
+            # ml-retrain: spark-driver rights plus pausing spark-speed (jobs/ml/retrain-rbac.yaml).
+            self.assertIn(pod["serviceAccountName"], ("app", "spark-driver", "ml-retrain"), name)
             for container in self.containers(pod):
                 self.assertTrue(container["resources"]["requests"]["cpu"], name)
                 self.assertTrue(container["resources"]["limits"]["memory"], name)

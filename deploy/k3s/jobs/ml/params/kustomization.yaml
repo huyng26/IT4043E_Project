@@ -18,17 +18,20 @@ configMapGenerator:
       - DATASET=live
       - RUN_ID=live
       - RULE_VERSION=rules-v2
-      - GENERATION=REPLACE-ME
+      - GENERATION=live-20261221-a
       - DATABASE=urban_air_quality
-      - FEATURE_VERSION=fv-v1
-      - MODEL_ID=gbt-v1
+      - FEATURE_VERSION=fv-dec-modelled-v1
+      - MODEL_ID=gbt-dec-modelled-v1
       - FEATURES_ROOT=hdfs://hdfs-namenode:8020/urban-air/features
       - MODELS_ROOT=hdfs://hdfs-namenode:8020/urban-air/models
-      - MAPPING_FILE=hdfs://hdfs-namenode:8020/urban-air/context/station-weather.json
+      - MAPPING_FILE=hdfs://hdfs-namenode:8020/urban-air/context/station-weather-50-v1.json
       - CATALOG_FILE=
       - WEATHER_MODEL=
       - TARGETS_PRODUCTS=
-      - ORIGINS=2026-03-01T00:00Z/2026-03-31T00:00Z
+      # Modelled PM2.5 is the only series that covers all of 1-21 December.
+      - PM25_SOURCE=open-meteo-aq
+      # The first two days are only history for the 48-hour lag.
+      - ORIGINS=2026-12-03T00:00Z/2026-12-21T07:00Z
       - VALIDATION_START=
       - TEST_START=
       - GAP_HOURS=24

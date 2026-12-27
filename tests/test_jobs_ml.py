@@ -51,6 +51,8 @@ class MlManifestTextTests(unittest.TestCase):
             "train/job.yaml",
             "predict/kustomization.yaml",
             "predict/job.yaml",
+            "cronjob-retrain.yaml",
+            "retrain-rbac.yaml",
         }
         present = {p.relative_to(ML_JOBS).as_posix() for p in MANIFESTS}
         self.assertTrue(expected <= present, f"missing: {sorted(expected - present)}")
@@ -86,7 +88,8 @@ class MlManifestTests(unittest.TestCase):
             for obj in yaml.safe_load_all(p.read_text(encoding="utf-8"))
             if obj is not None
         ]
-        cls.by_name = {obj["metadata"]["name"]: obj for obj in cls.objects}
+        cls.by_name = {obj["metadata"]["name"]: obj for obj in cls.objects
+                       if obj["kind"] in ("Job", "CronJob")}
 
     def _pod_template(self, obj):
         if obj["kind"] == "CronJob":
@@ -100,6 +103,8 @@ class MlManifestTests(unittest.TestCase):
         self.assertIn("params", top["resources"])
         self.assertIn("job-pipeline.yaml", top["resources"])
         self.assertIn("cronjob-predict.yaml", top["resources"])
+        self.assertIn("cronjob-retrain.yaml", top["resources"])
+        self.assertIn("retrain-rbac.yaml", top["resources"])
 
     def test_params_configmap_contains_required_keys_and_hdfs_roots(self):
         generators = self.kustomizations["params/kustomization.yaml"]["configMapGenerator"]
@@ -114,6 +119,7 @@ class MlManifestTests(unittest.TestCase):
             "RULE_VERSION",
             "DATABASE",
             "ORIGINS",
+            "PM25_SOURCE",
             "VALIDATION_START",
             "TEST_START",
             "GAP_HOURS",
@@ -125,13 +131,15 @@ class MlManifestTests(unittest.TestCase):
         self.assertEqual(literals["MODELS_ROOT"], "hdfs://hdfs-namenode:8020/urban-air/models")
 
     def test_all_jobs_and_cronjob_follow_driver_contract_and_envelope(self):
-        expected_workloads = {"ml-pipeline", "ml-features", "ml-train", "ml-predict", "ml-predict-hourly"}
+        expected_workloads = {"ml-pipeline", "ml-features", "ml-train", "ml-predict", "ml-predict-hourly",
+                              "ml-retrain"}
         self.assertEqual(set(self.by_name), expected_workloads)
         for name, obj in self.by_name.items():
             template = self._pod_template(obj)
             self.assertEqual(template["metadata"]["labels"]["app.kubernetes.io/name"], name)
             pod = template["spec"]
-            self.assertEqual(pod["serviceAccountName"], "spark-driver", name)
+            self.assertEqual(pod["serviceAccountName"],
+                             "ml-retrain" if name == "ml-retrain" else "spark-driver", name)
             self.assertIs(pod["enableServiceLinks"], False, name)
             self.assertEqual(pod["restartPolicy"], "Never", name)
             volumes = {v["name"]: v for v in pod.get("volumes", [])}
@@ -183,6 +191,36 @@ class MlManifestTests(unittest.TestCase):
         self.assertEqual(cron["kind"], "CronJob")
         self.assertIs(cron["spec"]["suspend"], True)
         self.assertEqual(cron["spec"]["concurrencyPolicy"], "Forbid")
+
+    def test_retrain_gives_the_recount_small_partitions_and_a_larger_executor(self):
+        pod = self.by_name["ml-retrain"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
+        words = env["PYSPARK_SUBMIT_ARGS"].split()
+        self.assertEqual(words[-1], "pyspark-shell")  # PySpark cannot start without it
+        self.assertIn("spark.executor.memory=3g", words)
+        partitions = next(w for w in words if w.startswith("spark.sql.shuffle.partitions="))
+        self.assertGreaterEqual(int(partitions.split("=")[1]), 24)
+
+    def test_retrain_runs_once_at_a_time_and_may_only_pause_the_speed_job(self):
+        cron = self.by_name["ml-retrain"]
+        self.assertIs(cron["spec"]["suspend"], False)
+        self.assertEqual(cron["spec"]["concurrencyPolicy"], "Forbid")
+        job = cron["spec"]["jobTemplate"]["spec"]
+        self.assertEqual(job["backoffLimit"], 0)  # a retry would pause the speed job again
+        self.assertGreater(job["activeDeadlineSeconds"], 0)
+        # Long enough to kill the running step and scale spark-speed back.
+        self.assertGreaterEqual(job["template"]["spec"]["terminationGracePeriodSeconds"], 30)
+        rbac = [obj for obj in self.objects if obj["kind"] in ("Role", "RoleBinding", "ServiceAccount")]
+        roles = {obj["metadata"]["name"]: obj for obj in rbac if obj["kind"] == "Role"}
+        self.assertEqual(set(roles), {"ml-retrain-speed"})
+        (rule,) = roles["ml-retrain-speed"]["rules"]
+        self.assertEqual(rule["resources"], ["deployments"])
+        self.assertEqual(rule["resourceNames"], ["spark-speed"])
+        self.assertEqual(sorted(rule["verbs"]), ["get", "patch"])
+        bound = {obj["roleRef"]["name"] for obj in rbac if obj["kind"] == "RoleBinding"
+                 if obj["subjects"] == [{"kind": "ServiceAccount", "name": "ml-retrain",
+                                         "namespace": "urban-air"}]}
+        self.assertEqual(bound, {"ml-retrain-speed", "spark-driver"})
 
 
 if __name__ == "__main__":

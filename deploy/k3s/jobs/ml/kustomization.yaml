@@ -1,6 +1,7 @@
 # P7 ML forecasting suite: shared ml-params ConfigMap, sequential ml-pipeline Job
 # (features -> train -> predict, 2 executors at a time), and suspended hourly inference
-# CronJob (ml-predict-hourly). Run with:
+# CronJob (ml-predict-hourly), and the nightly retraining CronJob (ml-retrain, see
+# cronjob-retrain.yaml). Run the pipeline by hand with:
 #   deploy/k3s/scripts/run-job.sh ml --pause-speed
 # Individual stage kustomizations live in features/, train/ and predict/.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -10,3 +11,5 @@ resources:
   - params
   - job-pipeline.yaml
   - cronjob-predict.yaml
+  - retrain-rbac.yaml
+  - cronjob-retrain.yaml
