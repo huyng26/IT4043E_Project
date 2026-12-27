@@ -82,7 +82,7 @@ class LiveSpeedTests(ManifestCase):
 
     def test_checkpoint_is_the_new_hdfs_speed_path(self):
         expected = checkpoint_path("hdfs://hdfs-namenode:8020/urban-air", "live", "live", ())
-        self.assertEqual(expected, "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v2")
+        self.assertEqual(expected, "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v4")
         self.assertNotIn("speed/live/live/v1", (K3S / "spark-speed.yaml").read_text())
         container = self.deployment["spec"]["template"]["spec"]["containers"][0]
         env = {e["name"]: e.get("value") for e in container["env"]}
@@ -97,7 +97,7 @@ class LiveSpeedTests(ManifestCase):
             import pymongo  # noqa: F401
         except ImportError:
             self.skipTest("pymongo is not installed")
-        expected = "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v2"
+        expected = "hdfs://hdfs-namenode:8020/urban-air/checkpoints/speed/live/live/v4"
         args = parser().parse_args(
             ["--scope=live", "--checkpoint-root=hdfs://hdfs-namenode:8020/urban-air"])
         settings = validate_args(args, {"MONGO_DATABASE": "urban_air_quality"})

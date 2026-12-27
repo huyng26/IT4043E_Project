@@ -30,7 +30,8 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
-from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo import UpdateOne
+from pymongo.errors import BulkWriteError, DuplicateKeyError, PyMongoError
 
 from database.products import (
     HOURLY,
@@ -92,8 +93,11 @@ def _frontier_id(scope: str, run_id: str) -> str:
     return f"{scope}|{run_id}"
 
 
-def _register(database, scope, run_id, ref, change_id, update) -> None:
-    identity = _dependency_id(scope, run_id, ref["key"])
+_DUPLICATE_KEY = 11000
+
+
+def _registration(scope, run_id, ref, change_id, update) -> tuple[dict, dict]:
+    """Filter and update (an upsert) that register one change of one key."""
     changes = {
         **update,
         "$inc": {"input_version": 1},
@@ -102,11 +106,16 @@ def _register(database, scope, run_id, ref, change_id, update) -> None:
         "$setOnInsert": {"schema_version": PRODUCT_SCHEMA_VERSION, "scope": scope,
                          "run_id": run_id, **ref},
     }
+    return {"_id": _dependency_id(scope, run_id, ref["key"]),
+            "pending": {"$ne": change_id}}, changes
+
+
+def _register(database, scope, run_id, ref, change_id, update) -> None:
+    query, changes = _registration(scope, run_id, ref, change_id, update)
+    identity = query["_id"]
     for _ in range(10):
         try:
-            database.key_dependencies.update_one(
-                {"_id": identity, "pending": {"$ne": change_id}}, changes, upsert=True
-            )
+            database.key_dependencies.update_one(query, changes, upsert=True)
             return
         except DuplicateKeyError:
             # Either this change is already pending (a retry), or another writer
@@ -121,9 +130,38 @@ def register_change(
     topic: str, topic_epoch: str, partition: int, offset: int,
 ) -> str:
     """Durably mark a key changed *before* its facts are written; return the change ID."""
+    return register_changes(
+        database, scope=scope, run_id=run_id, refs=[ref], topic=topic, topic_epoch=topic_epoch,
+        partition=partition, offset=offset)
+
+
+def register_changes(
+    database: Any, *, scope: str, run_id: str, refs: Iterable[Mapping[str, Any]],
+    topic: str, topic_epoch: str, partition: int, offset: int,
+) -> str:
+    """``register_change`` for every key one record affects, with one journaled write.
+
+    Returns only when all keys are durably marked. The write is not atomic across keys:
+    after a crash some may be marked, which is safe because the fact is not written yet
+    and the retried record registers the same change ID again.
+    """
     change_id = f"{topic}|{topic_epoch}|{partition}|{offset}"
-    field = _partition_field(topic, topic_epoch, partition)
-    _register(database, scope, run_id, ref, change_id, {"$max": {f"offsets.{field}": offset}})
+    update = {"$max": {f"offsets.{_partition_field(topic, topic_epoch, partition)}": offset}}
+    refs = list(refs)
+    if not refs:
+        return change_id
+    try:
+        database.key_dependencies.bulk_write(
+            [UpdateOne(*_registration(scope, run_id, ref, change_id, update), upsert=True)
+             for ref in refs], ordered=False)
+    except BulkWriteError as error:
+        failures = error.details.get("writeErrors", [])
+        if (not failures or error.details.get("writeConcernErrors")
+                or any(f["code"] != _DUPLICATE_KEY for f in failures)):
+            raise
+        # Already pending (a retry) or created by another writer: settle those one by one.
+        for failure in failures:
+            _register(database, scope, run_id, refs[failure["index"]], change_id, update)
     return change_id
 
 
@@ -144,9 +182,17 @@ def register_context_change(
 
 def mark_applied(database: Any, *, scope: str, run_id: str, key: str, change_id: str) -> None:
     """The change's facts are durably written. Safe to repeat."""
-    database.key_dependencies.update_one(
-        {"_id": _dependency_id(scope, run_id, key)}, {"$pull": {"pending": change_id}}
-    )
+    mark_all_applied(database, scope=scope, run_id=run_id, keys=[key], change_id=change_id)
+
+
+def mark_all_applied(
+    database: Any, *, scope: str, run_id: str, keys: Iterable[str], change_id: str
+) -> None:
+    """``mark_applied`` for every key of one change, with one journaled write."""
+    operations = [UpdateOne({"_id": _dependency_id(scope, run_id, key)},
+                            {"$pull": {"pending": change_id}}) for key in keys]
+    if operations:
+        database.key_dependencies.bulk_write(operations, ordered=False)
 
 
 def begin_recompute(

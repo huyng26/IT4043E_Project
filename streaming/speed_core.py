@@ -17,8 +17,8 @@ Per micro-batch (``ingest`` -> ``recompute`` -> ``finalize``):
    rules-v2, or rules-v1 for wrapper v1), so speed and batch cannot disagree about a
    record. Live additionally keeps the strict source projections of
    ``streaming.processing`` unchanged;
-2. for each product key the decision changes, ``register_change`` is written *before*
-   the fact, then the immutable fact, then ``mark_applied``. A decision that is
+2. for each product key the decision changes, ``register_changes`` is written *before*
+   the fact, then the immutable fact, then ``mark_all_applied``. A decision that is
    already stored under another Kafka position is a duplicate and writes nothing;
 3. each affected key (plus the dirty-key retry list) is recomputed from **all** of its
    stored facts: ``begin_recompute`` -> products functions -> ``publish_speed``, which
@@ -317,12 +317,13 @@ class Ingestor:
         position = {"topic": record["topic"], "topic_epoch": config.epochs[record["topic"]],
                     "partition": record["partition"], "offset": record["offset"]}
         # The change is durable before its fact exists; a crash leaves it pending.
-        changes = [(r, serving.register_change(self.db, **identity, ref=r, **position))
-                   for r in refs]
+        # One grouped write per step: a PM2.5 hour can affect 25 keys, and every separate
+        # write waits for the journal.
+        change = serving.register_changes(self.db, **identity, refs=refs, **position)
         _, written = speed.insert_fact(self.db, document)
         self.metrics["facts_written"] += written
-        for r, change in changes:
-            serving.mark_applied(self.db, **identity, key=r["key"], change_id=change)
+        serving.mark_all_applied(
+            self.db, **identity, keys=[r["key"] for r in refs], change_id=change)
         publication = record.get("timestamp")
         for r in refs:
             held = self.keys.get(key_tuple(r))

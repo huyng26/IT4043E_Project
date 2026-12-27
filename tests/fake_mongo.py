@@ -9,7 +9,7 @@ import os
 import uuid
 from types import SimpleNamespace
 
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import BulkWriteError, DuplicateKeyError
 
 MISSING = object()
 
@@ -176,8 +176,16 @@ class FakeCollection:
         return held and self.find_one({"_id": held["_id"]})
 
     def bulk_write(self, operations, ordered=True):
-        for op in operations:
-            self.update_one(op._filter, op._doc, upsert=op._upsert)
+        errors = []
+        for index, op in enumerate(operations):
+            try:
+                self.update_one(op._filter, op._doc, upsert=op._upsert)
+            except DuplicateKeyError as error:
+                errors.append({"index": index, "code": 11000, "errmsg": str(error)})
+                if ordered:
+                    break
+        if errors:
+            raise BulkWriteError({"writeErrors": errors, "writeConcernErrors": []})
 
 
 class FakeDatabase:

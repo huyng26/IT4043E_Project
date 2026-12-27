@@ -59,8 +59,10 @@ from streaming.speed_core import (
 )
 
 KAFKA_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8"
-# v1 was streaming.spark (projections only). v2 is this query; bump it when the query changes.
-LIVE_CHECKPOINT_VERSION = "v2"
+# v1 was streaming.spark (projections only), v2 this query from the earliest offset, v3 the same
+# query started after a batch cutoff (streaming.speed_skip), v4 after the second skip
+# (2026-12-24). Bump it when the query changes or after a backlog skip.
+LIVE_CHECKPOINT_VERSION = "v4"
 EXPERIMENT_CHECKPOINT_VERSION = "v1"
 
 
