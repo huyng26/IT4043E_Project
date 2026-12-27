@@ -11,10 +11,12 @@
 | [`ml/train.py`](../ml/train.py) | Chronological split with ≥24 h purge gaps, persistence baseline, pooled `GBTRegressor` MLlib `Pipeline` (`SQLTransformer` missingness indicators → train-only median `Imputer` → `StringIndexer`/`OneHotEncoder` with unseen-station bucket → `VectorAssembler` → `GBTRegressor`), bounded chronological tuning (`--tune`), validation promotion gate, MongoDB registration | `<models>/<model_id>/{pipeline/,model_card.json,metrics.json,split.json}` + MongoDB `models` |
 | [`ml/robustness.py`](../ml/robustness.py) | Fixed-model evaluation on normal, noisy-untreated (where representable) and noisy-preprocessed feature sets against untouched normal-reference test targets; common-cohort and full-cohort coverage accounting | `<models>/<model_id>/robustness.json` |
 | [`ml/predict.py`](../ml/predict.py) | One-origin (default: latest complete hour) 1–24 h inference using `ml.features.build_features`, policy-aware serving (promoted model or labeled `persistence:<model_id>` baseline), explicit `unavailable` / `degraded` quality statuses | MongoDB `predictions` (+ optional JSON) |
+| [`ml/compare.py`](../ml/compare.py) | Scores a new model and the served one on the new model's validation hours (each as it serves, common cohort with persistence) and activates the lower error; ties go to the new model | MongoDB `models.serving` |
+| [`ml/retrain.py`](../ml/retrain.py) | Nightly run: pause `spark-speed` → batch recount → features → train (`--no-activate`) → compare → predict → resume `spark-speed`, always | New generation, features, model, predictions |
 | [`ml/common.py`](../ml/common.py) | UTC hour/timestamp helpers, code-hash versioning, Spark session and Hadoop FS JSON/text I/O (`hdfs://` and local paths), local/HDFS `BatchContext` loader | Shared across `ml/` |
 | [`database/forecasts.py`](../database/forecasts.py) | Scope-guarded MongoDB `models` and `predictions` collections (`FORECAST_SCHEMA_VERSION = 1`), strict JSON Schema validators, unique indexes, idempotent registration/activation and bulk upserts | Live `urban_air_quality` or experiment `urban_air_quality_quality` |
 | [`api/main.py`](../api/main.py), [`api/repository.py`](../api/repository.py), [`api/demo.py`](../api/demo.py) | Wired `/api/v1/forecasts` and `/api/v1/models/{model_id}/metrics` to `database/forecasts.py` (and demo `MemoryRepository`); honest `unavailable` status with reason when no model or predictions exist; response schemas in `api/schemas.py` unchanged | Served via FastAPI |
-| [`deploy/k3s/jobs/ml/`](../deploy/k3s/jobs/ml/) | Shared `ml-params` ConfigMap, sequential `ml-pipeline` Job (`ml-features` → `ml-train` → `ml-predict`), standalone stage Jobs (`features/`, `train/`, `predict/`), and suspended `ml-predict-hourly` CronJob (`suspend: true`) | Applied on K3s |
+| [`deploy/k3s/jobs/ml/`](../deploy/k3s/jobs/ml/) | Shared `ml-params` ConfigMap, sequential `ml-pipeline` Job (`ml-features` → `ml-train` → `ml-predict`), standalone stage Jobs (`features/`, `train/`, `predict/`), suspended `ml-predict-hourly` CronJob (`suspend: true`), and the nightly `ml-retrain` CronJob with its `ml-retrain` service account | Applied on K3s |
 
 Dependencies live in the optional `ml` extra in [`pyproject.toml`](../pyproject.toml) (`pyspark==3.5.8`, `numpy==1.26.4`, `pandas==2.2.3`, `pyarrow==17.0.0`, `pymongo>=4.10,<5`).
 
@@ -137,12 +139,56 @@ Cluster execution on K3s (edit [`deploy/k3s/jobs/ml/params/kustomization.yaml`](
 # Full sequential pipeline (features -> train -> predict) + suspended hourly CronJob:
 deploy/k3s/scripts/run-job.sh ml --pause-speed
 
+# PM25_SOURCE picks one series type (or `fused`); only stations in MAPPING_FILE are used,
+# and ml.predict reuses the source recorded in the model card.
 # Or individual stages:
 kubectl apply -k deploy/k3s/jobs/ml/params
 deploy/k3s/scripts/run-job.sh ml/features --pause-speed
 deploy/k3s/scripts/run-job.sh ml/train --pause-speed
 deploy/k3s/scripts/run-job.sh ml/predict --pause-speed
 ```
+
+## Scheduled retraining
+
+`ml-retrain` ([`cronjob-retrain.yaml`](../deploy/k3s/jobs/ml/cronjob-retrain.yaml)) runs
+`ml.retrain` every day at 19:00 UTC (02:00 in Vietnam and Thailand). Each run takes about
+30-40 minutes:
+
+1. Scale `spark-speed` to 0 and wait until no Spark pod runs. On the single 4-vCPU node a
+   Spark application (driver and one executor) reserves about 1.3 vCPU, so the speed job
+   and a batch job do not fit together (measured 24 December: 94% of allocatable CPU
+   reserved during a recount with the speed job off). Records wait in Kafka (7-day
+   retention); the speed job continues from its checkpoint, nothing is skipped.
+2. Batch recount of the whole archive into a new generation `live-<YYYYMMDD-HHMM>`.
+3. Features `fv-<generation>` with origins from the start of `ORIGINS` to the current hour,
+   and model `gbt-<generation>`, trained with `--no-activate`.
+4. `ml.compare` activates the new model only if its error on the new validation hours is
+   not higher than the served model's.
+5. `ml.predict` from the served model and the new generation: 24 hourly forecasts per
+   station, so a daily run keeps the Forecast page filled.
+6. Scale `spark-speed` back, also after a failed step or the 2.5 h deadline (SIGTERM). The
+   previous count is stored in the `urban-air/retrain-paused-replicas` annotation while
+   paused, so a run that was killed outright is repaired by the next one. A speed job
+   that was already at 0 stays at 0.
+
+Too little history (`ml.train` exit 4) or a failed training keeps the served model and
+still renews its forecasts. The pod requests 100m CPU (not 300m) so it fits next to the
+running speed job it has to pause. `ml-retrain` may only `get` and `patch` the
+`spark-speed` Deployment, plus the `spark-driver` rights.
+
+```sh
+kubectl apply -k deploy/k3s/jobs/ml                                        # install
+kubectl -n urban-air create job --from=cronjob/ml-retrain ml-retrain-manual # run now
+kubectl -n urban-air logs -f job/ml-retrain-manual | grep '"event"'         # follow
+kubectl -n urban-air patch cronjob ml-retrain -p '{"spec":{"suspend":true}}' # stop
+```
+
+If the VM is off at 19:00 UTC, the run is skipped (`startingDeadlineSeconds: 3600`);
+start one by hand. Every run keeps its generation (about 0.6 GB in HDFS) and its views in
+MongoDB; old generations are not deleted automatically yet.
+
+`ml-predict-hourly` stays suspended: it reads one fixed generation, so it would repeat the
+same origin every hour.
 
 ## Acceptance tests
 

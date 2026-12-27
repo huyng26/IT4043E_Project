@@ -100,6 +100,7 @@ Use the serving resolver, not arbitrary latest rows from multiple collections.
 | `GET /api/v1/comparisons/{id}` | Matched normal/noisy report | Pair metadata, metrics and assessability |
 | `GET /api/v1/comparisons` | Available comparison reports | Bounded list; added for the dashboard's selector |
 | `GET /api/v1/forecasts` | Versioned predictions | Station/origin/horizon/model |
+| `GET /api/v1/forecasts/stations` | Station ids with a served forecast; the Forecast tab lists only these places | Scope/run |
 | `GET /api/v1/models/{id}/metrics` | Model and persistence evidence | Split, sample counts, per-horizon errors |
 
 `tests/fixtures/api/` holds the OpenAPI schema and example responses; regenerate
@@ -120,6 +121,9 @@ Details settled during implementation:
 - `source_age_seconds` counts from the PM2.5 hour's end, or from the weather fetch;
   weather rows also have `lead_time_seconds`. Processing lag is null with a reason,
   because resolver rows carry no processing time.
+- The live Monitoring chart uses the city history (one source per hour, marked in the
+  chart and table). The tiles and map show the selected station only. Experiment
+  runs chart the station's own history, so injected gaps stay visible.
 - Forecast and model-metric routes report `unavailable` with a reason when the
   relevant model, predictions or test metrics are missing.
 - Run mode comes from `experiment_runs` if registered, else from the prepared
@@ -172,8 +176,20 @@ narrow the markers. Select a marker to update the station picker and the PM2.5
 and weather sections. Selecting a station outside the page's **Nation** filter
 clears that filter so the chosen station stays visible in the picker.
 
-The selected station summary shows the latest usable PM2.5 value from the same
-API request as the readings below. A station with missing or invalid coordinates
+Hours the serving layer has no row for are filled from the hourly OpenAQ scan
+(`database/scans.py`, live data only). These rows have `execution: scan`, unknown
+coverage and no rule version; the chart draws them hollow, as "Hourly scan, not
+quality-checked". A value counts only when stamped on the whole hour, because then it
+matched the hourly mean in over 99.6% of cases (18 and 24 December 2026). Batch products
+and forecasts never read them. To fill hours missed by the speed job, run
+`python -m database.backfill_scans --since <time>`.
+
+A marker is colored only by readings from the last 24 hours. An older or missing
+reading makes it grey, "No recent data", and its tooltip gives the last value and
+day. When one city point has several sources, one with a recent reading wins.
+
+The selected station summary shows the newer of the latest usable hourly value and
+the station's latest scanned reading, and says when it is over 24 hours old. A station with missing or invalid coordinates
 stays available in the station picker. The Natural Earth land outline is bundled
 with the dashboard. If it cannot load, the map still displays the station pins.
 

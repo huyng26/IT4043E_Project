@@ -356,6 +356,7 @@ embedded as unbounded station arrays.
 | `measurements` | Event ID | Winning revision for one observation period |
 | `latest_measurements` | Source-qualified sensor ID | Latest detailed period, with corrections |
 | `source_latest` | Source-qualified sensor ID | Instant source snapshot, reporting period unknown |
+| `scanned_hours` | Sensor ID and hour | Whole-hour value kept from the latest-value scan; expires after 100 days |
 
 Measurements include schema v2, event/revision IDs, source/station/sensor/parameter,
 period bounds, original value/unit, canonical PM2.5/flags, collected/ingested times,

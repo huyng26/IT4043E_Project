@@ -97,6 +97,11 @@ docker run --rm \
 
 [compose.yaml](compose.yaml) provides development profiles (`kafka`, `collectors`, `pipeline`, `quality`). Copy `.env.example` to `.env`, set `OPENAQ_API_KEY`, and run a profile (for example `docker compose --profile pipeline up --build`). Use Kubernetes (below) for the full HDFS + Spark-on-K8s architecture.
 
+The Compose `pipeline` profile runs `streaming.spark` for source projections only.
+The Compose `quality` profile uses the original PM2.5-only experiment job. To verify
+hourly products or paired PM2.5 and weather runs, follow the
+[K3s speed job instructions](docs/streaming.md#one-engine-two-scopes).
+
 ---
 
 ## Hosting on Kubernetes (K3s)

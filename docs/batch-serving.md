@@ -285,7 +285,8 @@ facts; `mark_applied`; then `begin_recompute` (None while something is pending),
 key's full current facts, build the product with `streaming.products`, `publish_speed`
 (False: recompute). Call `advance_frontier` only after a *whole* micro-batch, from the
 driver. It needs a run from the earliest archived offset, because the frontier claims a
-complete prefix. Catalog or mapping changes call `register_context_change`. `dirty_keys`
+complete prefix. The one exception is `streaming.speed_skip`, which loads the skipped facts
+(see [streaming](streaming.md#skipping-a-backlog)). Catalog or mapping changes call `register_context_change`. `dirty_keys`
 lists the work left after a crash.
 
 `streaming.speed` calls these functions: each micro-batch registers, writes facts, marks applied,

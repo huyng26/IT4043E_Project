@@ -41,7 +41,7 @@ a cluster.** See the [handoff](evidence/p4-speed-layer-handoff.md) for what ran 
 | Rules | rules-v2 (`--rule-version`) | rules-v2, or rules-v1 for wrapper v1 |
 | Database | `MONGO_DATABASE` (`urban_air_quality`) | `QUALITY_MONGO_DATABASE` (`urban_air_quality_quality`), refused if live/collector |
 | Serving keys | scope `live`, run `live` | scope `experiment`, run = `--run-id` |
-| Checkpoint | `<ARCHIVE_ROOT>/checkpoints/speed/live/live/v2` | `<ARCHIVE_ROOT>/checkpoints/speed/experiment/<run>/v1-<topic hash>` |
+| Checkpoint | `<ARCHIVE_ROOT>/checkpoints/speed/live/live/v4` | `<ARCHIVE_ROOT>/checkpoints/speed/experiment/<run>/v1-<topic hash>` |
 
 Code: `streaming/speed_core.py` (plain Python, the executable specification),
 `streaming/speed.py` (Spark stages and CLI), `database/speed.py` (collections).
@@ -181,6 +181,22 @@ checkpoint; a restart follows the saved offsets. Do not run host/container write
 against the same serving state, or share a checkpoint across different queries.
 `failOnDataLoss=true` exposes expired offsets; seven-day Kafka retention is not a durable archive.
 Existing live commands do not inject noise.
+
+## Skipping a backlog
+
+A large backlog or backfill can be left to the batch layer. Never just start at the newest
+offset: later corrections are recomputed from all stored facts. With the speed job stopped:
+
+1. Build and activate a batch generation; note `manifest_id` in its manifest.
+2. Freeze the same cutoff: `streaming.archive cutoff --manifest-id <id> --output cutoff.json`.
+3. Run `streaming.speed_skip --archive-root <root> --cutoff-file cutoff.json`. It refuses if the
+   active generation does not cover the cutoff, and can be repeated after a failure.
+4. Raise `LIVE_CHECKPOINT_VERSION`, and start `streaming.speed` on that new checkpoint with the
+   printed `starting_offsets`. Keep the old position for `source_catalog`, because the station
+   list is built from it.
+
+Do not roll back to an older generation afterwards. Measured example:
+[speed optimization](evidence/speed-optimization-2026-12-21.md).
 
 ## Quality path (wrapper v1)
 
