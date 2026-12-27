@@ -88,7 +88,8 @@
        {
         "enum": [
          "batch",
-         "speed"
+         "speed",
+         "scan"
         ],
         "type": "string"
        },
@@ -767,6 +768,26 @@
     "title": "Forecast",
     "type": "object"
    },
+   "ForecastStationsResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    },
+    "required": [
+     "meta",
+     "data"
+    ],
+    "title": "ForecastStationsResponse",
+    "type": "object"
+   },
    "ForecastsResponse": {
     "properties": {
      "data": {
@@ -903,7 +924,8 @@
       "items": {
        "enum": [
         "batch",
-        "speed"
+        "speed",
+        "scan"
        ],
        "type": "string"
       },
@@ -1156,7 +1178,8 @@
        {
         "enum": [
          "batch",
-         "speed"
+         "speed",
+         "scan"
         ],
         "type": "string"
        },
@@ -1935,7 +1958,8 @@
        {
         "enum": [
          "batch",
-         "speed"
+         "speed",
+         "scan"
         ],
         "type": "string"
        },
@@ -2542,6 +2566,108 @@
      }
     },
     "summary": "Forecasts"
+   }
+  },
+  "/api/v1/forecasts/stations": {
+   "get": {
+    "description": "Station ids the served model has predictions for.",
+    "operationId": "forecast_stations_api_v1_forecasts_stations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "scope",
+      "required": true,
+      "schema": {
+       "enum": [
+        "live",
+        "experiment"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ForecastStationsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Forecast Stations"
    }
   },
   "/api/v1/models/{model_id}/metrics": {

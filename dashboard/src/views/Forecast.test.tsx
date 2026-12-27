@@ -75,6 +75,34 @@ describe("forecast predictions", () => {
     expect(within(chart).getByText("No prediction was published.")).toBeTruthy();
   });
 
+  it("falls back to the labelled modelled forecast of the same city point", async () => {
+    const station = { ...props.station, station_id: "openaq:7", weather_location_id: "open-meteo:abc" };
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (target: string) => {
+      calls.push(target);
+      if (!target.startsWith(forecasts)) return Response.json(routes[metrics]);
+      const id = new URL(target, "http://x").searchParams.get("station_id");
+      return Response.json(reply(id === "open-meteo-aq:abc" ? [prediction(1)] : []));
+    }));
+    render(<Forecast {...props} station={station} />);
+    expect(await screen.findByText(/modelled PM2.5 in this area/)).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Forecast predictions" })).toBeTruthy();
+    expect(calls.filter((target) => target.startsWith(forecasts))).toHaveLength(2);
+  });
+
+  it("keeps the station's own forecast without a fallback request", async () => {
+    render(<Forecast {...props} station={{ ...props.station, weather_location_id: "open-meteo:abc" }} />);
+    await screen.findByRole("table", { name: "Forecast predictions" });
+    expect(screen.queryByText(/modelled PM2.5 in this area/)).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.filter(([target]) => String(target).startsWith(forecasts))).toHaveLength(1);
+  });
+
+  it("reports no forecast when neither series has one", async () => {
+    routes[forecasts] = reply([], { status: "unavailable", reason: "Nothing here" });
+    render(<Forecast {...props} station={{ ...props.station, weather_location_id: "open-meteo:abc" }} />);
+    expect(await screen.findByText("Nothing here")).toBeTruthy();
+  });
+
   it("identifies a served persistence baseline and loads the trained model's metrics", async () => {
     routes[forecasts] = reply([prediction(1, { model_id: "persistence:model-1" })]);
     routes["/api/v1/models/persistence%3Amodel-1/metrics"] = routes[metrics];

@@ -27,6 +27,11 @@ export interface ChartProps {
   gaps?: boolean[];
   /** Symbols under the plot for hours that need explaining. */
   rail?: (RailMark | null)[];
+  /**
+   * At most one series has a value per hour: together they are one line that changes
+   * color. Neighbouring hours are joined across series; the tooltip names only one.
+   */
+  exclusive?: boolean;
   domain?: [number, number];
   height?: number;
   /** Extra tooltip lines for an hour. */
@@ -76,7 +81,7 @@ const LEFT = 44;
 const RIGHT = 14;
 const TOP = 10;
 
-export function Chart({ label, unit, times, series, gaps, rail, domain, height = 260, notes, table }: ChartProps) {
+export function Chart({ label, unit, times, series, gaps, rail, exclusive, domain, height = 260, notes, table }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [active, setActive] = useState<number | null>(null);
@@ -105,6 +110,8 @@ export function Chart({ label, unit, times, series, gaps, rail, domain, height =
   const room = Math.max(1, Math.floor((width - LEFT - RIGHT) / 64));
   const every = Math.ceil(candidates.length / room);
   const ticks = candidates.filter((_, n) => n % every === 0);
+
+  const owner = exclusive ? times.map((_, i) => series.find((s) => s.values[i] !== null)) : [];
 
   const shown = active !== null && active < count ? active : null;
 
@@ -175,6 +182,14 @@ export function Chart({ label, unit, times, series, gaps, rail, domain, height =
             <text key={t} x={x(i)} y={bottom + railHeight + 16} textAnchor="middle">{format(t, daily ? "day" : "hour")}</text>
           ))}
           {shown !== null && <line x1={x(shown)} x2={x(shown)} y1={TOP} y2={bottom + railHeight} className="crosshair" />}
+          {owner.map((s, i) => {
+            const before = owner[i - 1];
+            // The joining piece has the color of the hour it leads to.
+            return s && before && s !== before ? (
+              <line key={i} className="joint" x1={x(i - 1)} y1={y(before.values[i - 1]!)} x2={x(i)} y2={y(s.values[i]!)}
+                stroke={s.color} strokeWidth="2" strokeLinecap="round" />
+            ) : null;
+          })}
           {series.map((s) => (
             <g key={s.id} opacity={s.kind === "reference" ? 0.5 : undefined}>
               {s.kind !== "dots" && segments(s.values).map(([a, b]) => a === b ? (
@@ -225,7 +240,8 @@ export function Chart({ label, unit, times, series, gaps, rail, domain, height =
           {shown !== null && (
             <>
               <div className="when">{format(times[shown])}</div>
-              {series.map((s) => (
+              {exclusive && series.every((s) => s.values[shown] === null) && <div className="reading"><strong>No value</strong></div>}
+              {series.filter((s) => !exclusive || s.values[shown] !== null).map((s) => (
                 <div key={s.id} className="reading">
                   <span className="key" style={{ background: s.color }} aria-hidden="true" />
                   <strong>{s.values[shown] === null ? "No value" : `${number(s.values[shown], 2)} ${unit ?? ""}`}</strong>

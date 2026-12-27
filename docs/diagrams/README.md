@@ -15,6 +15,34 @@ Read [worked examples](worked-examples.md) for concrete records and
 [design rationale](design-rationale.md) for tradeoffs. Diagrams describe the target,
 not which services currently exist or are healthy.
 
+## Start here: the system in plain words
+
+No background needed. Each picture explains one idea.
+
+| Picture | Assets |
+| --- | --- |
+| The big picture | [Excalidraw](simple-1-big-picture.excalidraw), [PNG](simple-1-big-picture.png) |
+| Which number do you see? | [Excalidraw](simple-2-which-number.excalidraw), [PNG](simple-2-which-number.png) |
+| The fast lane | [Excalidraw](simple-3-fast-lane.excalidraw), [PNG](simple-3-fast-lane.png) |
+| The safe copy | [Excalidraw](simple-4-safe-copy.excalidraw), [PNG](simple-4-safe-copy.png) |
+| Testing with bad data | [Excalidraw](simple-5-testing-with-bad-data.excalidraw), [PNG](simple-5-testing-with-bad-data.png) |
+| Monitoring with Grafana | [Excalidraw](simple-6-monitoring.excalidraw), [PNG](simple-6-monitoring.png) |
+
+## Current system, technical detail (checked 2026-12-21)
+
+These drawings show what the code and the cluster do now, unlike the target
+views below. Open the `.excalidraw` files at <https://excalidraw.com> to edit them.
+
+| Current view | Assets |
+| --- | --- |
+| System overview | [Excalidraw](current-1-system-overview.excalidraw), [PNG](current-1-system-overview.png) |
+| Quality experiments | [Excalidraw](current-2-quality-experiments.excalidraw), [PNG](current-2-quality-experiments.png) |
+| Deployment today | [Excalidraw](current-3-deployment.excalidraw), [PNG](current-3-deployment.png) |
+| Speed pipeline | [Excalidraw](streaming-1-speed-pipeline.excalidraw), [PNG](streaming-1-speed-pipeline.png) |
+| Archive pipeline | [Excalidraw](streaming-2-archive-pipeline.excalidraw), [PNG](streaming-2-archive-pipeline.png) |
+| Correction example | [Excalidraw](streaming-3-correction-example.excalidraw), [PNG](streaming-3-correction-example.png) |
+| All streaming queries | [Excalidraw](streaming-4-query-list.excalidraw), [PNG](streaming-4-query-list.png) |
+
 ## Data lifecycle
 
 ```mermaid

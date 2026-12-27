@@ -1,0 +1,43 @@
+# ml-retrain runs Spark drivers (same rights as spark-driver) and may pause and resume
+# only the spark-speed Deployment. It cannot read Secrets or change anything else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-retrain
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ml-retrain-speed
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [spark-speed]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ml-retrain-speed
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ml-retrain-speed
+subjects:
+  - kind: ServiceAccount
+    name: ml-retrain
+    namespace: urban-air
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ml-retrain-spark
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spark-driver
+subjects:
+  - kind: ServiceAccount
+    name: ml-retrain
+    namespace: urban-air

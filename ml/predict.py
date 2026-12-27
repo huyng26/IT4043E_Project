@@ -26,6 +26,7 @@ from ml import common
 from ml.common import HOUR
 from ml.features import (
     OriginSpec,
+    apply_pm25_source,
     build_features,
     dimensions,
     generation_info,
@@ -71,12 +72,16 @@ def forecast_rows(
     configure(spark)
     weather_model = weather_model or None
     policy = card["promotion"]["serving_policy"]
+    # Predict only for the kind of series the model was trained on.
+    source = ((card.get("feature_manifest") or {}).get("inputs") or {}).get("pm25_source")
     if origin in (None, "", "latest"):
-        start = latest_origin(read_products(spark, products)[0])
+        start = latest_origin(
+            apply_pm25_source(spark, read_products(spark, products)[0], context, source)[0])
     else:
         start = common.whole_hour(common.epoch_of(origin), "origin")
     spec = OriginSpec(start, start + HOUR)
     pm25, weather = read_products(spark, products, spec)
+    pm25, context = apply_pm25_source(spark, pm25, context, source)
     empty = pm25.where(F.lit(False))
     _, examples = build_features(pm25, weather, dimensions(spark, context, weather_model), spec,
                                  targets=empty)

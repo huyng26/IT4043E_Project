@@ -431,6 +431,14 @@ For every selected station/sensor and mapped weather location, record:
 - Train/validation/test feasibility for 1–24-hour targets.
 - Snapshot/catalog hashes and licensing/attribution metadata from the sources.
 
+`openaq.station_ids` in `config/collectors.json` limits collection to listed stations; an
+empty list follows one station per city worldwide. Since 21 December it lists 50 stations in
+and near Vietnam. Their weather, modelled and WAQI jobs follow; other jobs are disabled and
+their history is kept. The hourly latest-value scan stays global, and the API uses it
+(`source_latest`) for the map reading of every other OpenAQ station when it is newer than
+the station's last hourly measurement. Its whole-hour values are also kept as hourly history
+(`scanned_hours`), so those stations keep a PM2.5 chart but get no new weather or forecasts.
+
 Start with 20–50 stations and a 30-day target, but let measured coverage determine
 the usable sample. More collected rows can mean more pollutants or revisions,
 not more useful PM2.5 history.

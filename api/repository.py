@@ -54,6 +54,7 @@ class ProductRepository(Protocol):
     def forecasts(self, *, scope: str, run_id: str | None, station_id: str,
                   origin: datetime | None, horizon: int | None, model: str | None
                   ) -> dict[str, Any]: ...
+    def forecast_stations(self, *, scope: str, run_id: str | None) -> dict[str, Any]: ...
     def model_metrics(self, *, model_id: str, split: str) -> dict[str, Any]: ...
 
 
@@ -87,24 +88,32 @@ def metrics_result(model: Mapping[str, Any], model_id: str, split: str) -> dict[
 
 
 def _latest_pm25(database: Any, station_ids: list[str]) -> dict[str, tuple[float, datetime]]:
-    """Latest valid PM2.5 reading per station from ``latest_measurements``."""
+    """Newest valid PM2.5 reading per station.
+
+    ``latest_measurements`` only moves for the stations whose hourly history is
+    collected. ``source_latest`` holds the hourly OpenAQ scan of every station,
+    so it keeps the others current; it wins only when it is strictly newer.
+    """
     if not station_ids:
         return {}
     best: dict[str, tuple[float, datetime]] = {}
-    for row in database.latest_measurements.find({"station_id": {"$in": station_ids}, "parameter": "pm25"}):
-        station_id = row.get("station_id")
-        val = row.get("value_ug_m3")
-        if val is None:
-            val = row.get("value")
-        if not station_id or type(val) not in (int, float) or not math.isfinite(val) or not 0 <= val <= 5000:
-            continue
-        ts = row.get("period_end") or row.get("period_start")
-        if isinstance(ts, datetime):
-            ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
-        else:
-            continue
+
+    def offer(station_id: Any, value: Any, ts: Any) -> None:
+        if not station_id or type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 5000:
+            return
+        if not isinstance(ts, datetime):
+            return
+        ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
         if station_id not in best or ts > best[station_id][1]:
-            best[station_id] = (float(val), ts)
+            best[station_id] = (float(value), ts)
+
+    query = {"station_id": {"$in": station_ids}, "parameter": "pm25"}
+    for row in database.latest_measurements.find(query):
+        value = row.get("value_ug_m3")
+        offer(row.get("station_id"), row.get("value") if value is None else value,
+              row.get("period_end") or row.get("period_start"))
+    for row in database.source_latest.find({**query, "unit": "µg/m³"}):
+        offer(row.get("station_id"), row.get("value"), row.get("observed_at"))
     return best
 
 
@@ -340,10 +349,23 @@ class MongoRepository:
                 {"weather_location_id": location_id}, {"_id": 1})))
 
     def history(self, **arguments):
-        return self._resolve("history", arguments)
+        result = self._resolve("history", arguments)
+        if arguments["scope"] != "live":
+            return result
+        from database.scans import fill_history
+
+        wanted = {k: v for k, v in arguments.items() if k not in ("scope", "run_id")}
+        return self._guard(lambda: fill_history(
+            self._db("live"), result, **{"after": None, **wanted}))
 
     def latest(self, **arguments):
-        return self._resolve("latest", arguments)
+        result = self._resolve("latest", arguments)
+        if arguments["scope"] != "live":
+            return result
+        from database.scans import fill_latest
+
+        return self._guard(lambda: fill_latest(
+            self._db("live"), result, station_id=arguments["station_id"]))
 
     def weather(self, **arguments):
         return self._resolve("weather", arguments)
@@ -372,6 +394,23 @@ class MongoRepository:
             note = serving_note(served or store.find_model(database, label) or {})
             return {"status": "ready", "reason": note,
                     "rows": [forecast_view(d) for d in documents]}
+
+        return self._guard(read)
+
+    def forecast_stations(self, *, scope, run_id):
+        """Stations the served model has published predictions for."""
+        from database import forecasts as store
+
+        database, run = self._db(scope), run_id or "live"
+
+        def read():
+            served = store.served_model(database, scope, run)
+            if served is None:
+                return {"status": "unavailable", "reason": NO_FORECAST, "rows": []}
+            label = store.served_label(served["model_id"], served["serving_policy"])
+            rows = store.predicted_stations(database, scope, run, label)
+            return {"status": "ready" if rows else "unavailable",
+                    "reason": serving_note(served) if rows else NO_PREDICTIONS, "rows": rows}
 
         return self._guard(read)
 

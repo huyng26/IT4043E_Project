@@ -195,6 +195,7 @@ class PipelineContractTests(unittest.TestCase):
         )
         self.assertEqual(args[1], {"name": "pm25", "units": "µg/m³"})
         self.assertEqual(kwargs, {"track_dispatch": False})
+        self.assert_accepted("air_quality_latest", queued["envelope"], "save_scanned_hour")
 
     def test_future_latest_snapshot_is_rejected_by_collector(self):
         row = latest_row()

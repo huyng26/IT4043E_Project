@@ -145,6 +145,17 @@ class RepositoryTests(unittest.TestCase):
                                         origin=WHEN, horizon=2, model=None)
         self.assertEqual([r["horizon_hours"] for r in one["rows"]], [2])
 
+    def test_forecast_stations_follow_the_served_label(self):
+        listed = lambda: self.repository.forecast_stations(scope="live", run_id=None)  # noqa: E731
+        self.assertEqual((listed()["status"], listed()["rows"]), ("unavailable", []))
+        self.serve(sample_card("m1"), "m1")
+        store.write_predictions(self.database, [
+            prediction_row("openaq:1", ORIGIN, 1, "m1"),
+            prediction_row("openaq:1", ORIGIN, 2, "m1"),
+            prediction_row("openaq:2", ORIGIN, 1, "m1", value=None, status="unavailable"),
+            prediction_row("openaq:3", ORIGIN, 1, "other")], scope="live", run_id="live")
+        self.assertEqual((listed()["status"], listed()["rows"]), ("ready", ["openaq:1", "s1"]))
+
     def test_a_degraded_input_is_reported_as_stale_and_unavailable_has_no_value(self):
         card = sample_card("m1", promoted=False)
         store.register_model(self.database, store.model_document(card, scope="live", run_id="live"))

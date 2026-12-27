@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Reply } from "./types";
+import type { CityHistory, Pm25Row, Reply } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -52,6 +52,13 @@ export async function getAllPages<T>(target: string, signal?: AbortSignal, retry
   }
 }
 
+/** Hourly PM2.5 of one station (paged) or the combined series of its city point (one reply). */
+export async function getPm25History(target: string, signal?: AbortSignal): Promise<Reply<Pm25Row[]>> {
+  if (!target.startsWith("/api/v1/cities/")) return getAllPages<Pm25Row>(target, signal);
+  const reply = await getJson<Reply<CityHistory>>(target, signal);
+  return { ...reply, data: reply.data.rows };
+}
+
 export interface Load<T> {
   data: T | null;
   error: ApiError | null;
@@ -88,7 +95,7 @@ export function useApi<T>(
       },
     );
     return () => controller.abort();
-    // The loader is one of two module-level functions, fixed per call site.
+    // The loader is one of the module-level functions, fixed per call site.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, refresh]);
   if (target === null) return { data: null, error: null, loading: false };

@@ -73,6 +73,22 @@ class FusionSparkTests(unittest.TestCase):
                   for m in features.fused_context(context).mappings}
         self.assertEqual(mapped["fused:x"], "open-meteo:x")
 
+    def test_a_named_source_keeps_only_its_mapped_stations(self):
+        rows = [row("openaq:7", 0, 30.0), row("open-meteo-aq:x", 0, 20.0),
+                row("open-meteo-aq:unmapped", 0, 21.0)]
+        context = BatchContext(mappings={"schema_version": 1, "mappings": [
+            {"station_id": s, "location_id": "open-meteo:x", "model": MODEL}
+            for s in ("openaq:7", "open-meteo-aq:x")]})
+        frame = spark.createDataFrame(rows, PM25_SCHEMA)
+
+        def stations(source):
+            kept, _ = features.apply_pm25_source(spark, frame, context, source)
+            return sorted(r["station_id"] for r in kept.collect())
+
+        self.assertEqual(stations("open-meteo-aq"), ["open-meteo-aq:x"])
+        self.assertEqual(stations("fused"), ["fused:x"])
+        self.assertEqual(len(stations(None)), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

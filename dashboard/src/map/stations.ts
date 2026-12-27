@@ -26,7 +26,7 @@ export const PM25_LEVELS: readonly Pm25Level[] = [
   { key: "unhealthy", label: "Unhealthy", range: "55–150" },
   { key: "very-unhealthy", label: "Very unhealthy", range: "150–250" },
   { key: "hazardous", label: "Hazardous", range: ">250" },
-  { key: "unknown", label: "No data", range: "No data" },
+  { key: "unknown", label: "No recent data", range: "No recent data" },
 ];
 
 const CASCADE_PRIORITY: Record<string, number> = {
@@ -43,22 +43,38 @@ function hasReading(station: Station): boolean {
   return station.latest_pm25_ug_m3 != null && Number.isFinite(station.latest_pm25_ug_m3);
 }
 
+/** A reading older than this no longer describes the air now, so the map greys it out. */
+export const STALE_AFTER_MS = 24 * 3_600_000;
+
+/** True for a reading taken within the last 24 hours; one without a time is not recent. */
+export function isRecent(station: Station, now = Date.now()): boolean {
+  if (!hasReading(station) || !station.latest_pm25_at) return false;
+  return now - Date.parse(station.latest_pm25_at) <= STALE_AFTER_MS;
+}
+
+/** The modelled PM2.5 series of the station's city point; the station list hides it. */
+export function modeledStation(station: Station): string | null {
+  const point = station.weather_location_id?.split(":")[1];
+  const id = point ? `open-meteo-aq:${point}` : null;
+  return id === station.station_id ? null : id;
+}
+
 /** Collapse multi-source stations linked to the same city grid point to the best active source. */
-export function dedupeStations(stations: Station[]): Station[] {
-  const bestSourceByLocation = new Map<string, { source: string; hasValue: boolean; rank: number }>();
+export function dedupeStations(stations: Station[], now = Date.now()): Station[] {
+  const bestSourceByLocation = new Map<string, { source: string; quality: number; rank: number }>();
   for (const station of stations) {
     const loc = station.weather_location_id;
     const source = stationSource(station);
     if (!loc || !(source in CASCADE_PRIORITY)) continue;
-    const hasValue = hasReading(station);
+    const quality = isRecent(station, now) ? 2 : hasReading(station) ? 1 : 0;
     const rank = CASCADE_PRIORITY[source];
     const current = bestSourceByLocation.get(loc);
     if (
       !current
-      || (hasValue && !current.hasValue)
-      || (hasValue === current.hasValue && rank < current.rank)
+      || quality > current.quality
+      || (quality === current.quality && rank < current.rank)
     ) {
-      bestSourceByLocation.set(loc, { source, hasValue, rank });
+      bestSourceByLocation.set(loc, { source, quality, rank });
     }
   }
   return stations.filter((station) => {
@@ -79,9 +95,11 @@ export function pm25Level(value: number | null | undefined): Pm25Level {
   return PM25_LEVELS[5];
 }
 
-export function placePm25(place: StationPlace): number | null {
+/** The highest recent reading at a place; null when every reading is old or missing. */
+export function placePm25(place: StationPlace, now = Date.now()): number | null {
   let highest: number | null = null;
   for (const station of place.stations) {
+    if (!isRecent(station, now)) continue;
     const value = station.latest_pm25_ug_m3;
     if (value != null && Number.isFinite(value) && (highest === null || value > highest)) {
       highest = value;

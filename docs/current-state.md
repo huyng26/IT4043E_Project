@@ -41,9 +41,10 @@ have run on Azure yet.
 
 ## Important gaps
 
-The live PM2.5 parser requires finite numbers or null; experiment rules can repair
-strict numeric strings. P2/P4 must integrate an explicit common preprocessing
-boundary. Current hourly eligibility requires UTC-aligned one-hour periods but
+Speed and batch products share [`decide_record`](../streaming/products.py#L104).
+The separate live source projection requires finite PM2.5 numbers or null.
+It can reject a numeric string that the product rules repair. Count projection
+rejections separately from product decisions. Current hourly eligibility requires UTC-aligned one-hour periods but
 does not itself enforce stationary-sensor catalog membership.
 
 Accepted does not imply usable. Latest observation does not necessarily mean

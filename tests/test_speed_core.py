@@ -8,6 +8,7 @@ import json
 import random
 import unittest
 from datetime import timedelta
+from unittest import mock
 
 from batch_support import hour, live, pm25, rich_live, weather, wrapped
 from speed_support import (
@@ -21,10 +22,11 @@ from streaming.speed_core import log_line, run_batch
 try:
     import pymongo  # noqa: F401
     from bson import ObjectId
-    from pymongo.errors import PyMongoError
+    from pymongo.errors import BulkWriteError, PyMongoError
 except ImportError:
     pymongo = None
     ObjectId = None
+    BulkWriteError = Exception
     PyMongoError = Exception
 
 if pymongo is not None:
@@ -308,6 +310,55 @@ class DuplicateAndRecoveryTests(SpeedCase):
         self.assertEqual(speed.dependency(
             self.db, scope="live", run_id="live", key=self.key(1, 0))["pending"], [])
         self.assert_parity(records)
+
+    def test_one_record_registers_all_its_keys_with_two_grouped_writes(self):
+        # Hours 1..24 already exist, so correcting hour 0 affects 25 keys.
+        self.run_batch(live([pm25(1, "a", n, 10.0 + n) for n in range(25)]))
+        writes = []
+        with mock.patch.object(serving, "UpdateOne", wraps=serving.UpdateOne) as built:
+            for name in ("register_changes", "mark_all_applied"):
+                real = getattr(serving, name)
+                patcher = mock.patch.object(
+                    serving, name, side_effect=lambda *a, _n=name, _r=real, **k: (
+                        writes.append((_n, len(k.get("refs") or k.get("keys")))), _r(*a, **k))[1])
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            late = [{**r, "offset": 500} for r in live([pm25(1, "b", 0, 30.0)])]
+            self.run_batch(late, 1)
+        self.assertEqual(writes, [("register_changes", 25), ("mark_all_applied", 25)])
+        self.assertEqual(built.call_count, 50)
+        self.assertEqual(self.db.key_dependencies.count_documents({"pending": []}), 25)
+        self.assertEqual(self.products()[self.key(1, 0)]["value_ug_m3"], 20.0)
+
+    def test_retry_after_a_partly_applied_group_registers_every_key_once(self):
+        refs = [serving.pm25_ref("openaq:1", hour(n)) for n in range(4)]
+        change = {"scope": "live", "run_id": "live", "topic": "air_quality_raw",
+                  "topic_epoch": "e", "partition": 0, "offset": 7}
+        for ref in (refs[1], refs[3]):  # what a crash inside the grouped write can leave
+            serving.register_change(self.db, ref=ref, **change)
+        for _ in range(2):  # the retry, and a retry of the retry
+            identity = serving.register_changes(self.db, refs=refs, **change)
+            for ref in refs:
+                held = speed.dependency(self.db, scope="live", run_id="live", key=ref["key"])
+                self.assertEqual((held["pending"], held["input_version"], held["dirty"]),
+                                 ([identity], 1, True))
+        serving.mark_all_applied(self.db, scope="live", run_id="live",
+                                 keys=[r["key"] for r in refs], change_id=identity)
+        self.assertEqual(self.db.key_dependencies.count_documents({"pending": []}), 4)
+
+    def test_a_grouped_write_never_hides_another_database_error(self):
+        details = ({"writeErrors": [{"index": 0, "code": 121, "errmsg": "validation"}]},
+                   {"writeErrors": [{"index": 0, "code": 11000, "errmsg": "duplicate"}],
+                    "writeConcernErrors": [{"code": 64, "errmsg": "journal"}]},
+                   {"writeErrors": [], "writeConcernErrors": [{"code": 64, "errmsg": "x"}]})
+        for detail in details:
+            database = mock.MagicMock()
+            database.key_dependencies.bulk_write.side_effect = BulkWriteError(detail)
+            with self.subTest(detail=detail), self.assertRaises(BulkWriteError):
+                serving.register_changes(
+                    database, scope="live", run_id="live",
+                    refs=[serving.pm25_ref("openaq:1", hour(0))], topic="air_quality_raw",
+                    topic_epoch="e", partition=0, offset=1)
 
     def test_failed_key_stays_dirty_and_is_retried_by_the_next_batch(self):
         records = live([pm25(1, "a", 0, 10.0)])

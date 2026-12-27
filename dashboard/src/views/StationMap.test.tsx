@@ -22,6 +22,7 @@ const tokyo = {
   longitude: 139.69,
 };
 const unlocated = { ...central, station_id: "station:unlocated", name: "Unlocated station", latitude: null };
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 const latest = { data: null, error: null, loading: false };
 
 beforeEach(() => {
@@ -76,8 +77,8 @@ describe("station map", () => {
   });
 
   it("colors markers by latest PM2.5 severity and renders the legend", async () => {
-    const good = { ...central, latest_pm25_ug_m3: 8.2 };
-    const unhealthy = { ...tokyo, latest_pm25_ug_m3: 95.4 };
+    const good = { ...central, latest_pm25_ug_m3: 8.2, latest_pm25_at: hoursAgo(2) };
+    const unhealthy = { ...tokyo, latest_pm25_ug_m3: 95.4, latest_pm25_at: hoursAgo(2) };
     render(<StationMap
       stations={[good, unhealthy]}
       selected={good}
@@ -89,5 +90,23 @@ describe("station map", () => {
     const unhealthyMarker = screen.getByRole("button", { name: "Tokyo" });
     expect(goodMarker.className).toContain("pm25-good");
     expect(unhealthyMarker.className).toContain("pm25-unhealthy");
+  });
+
+  it("greys out a reading older than 24 hours and says so", async () => {
+    const old = { ...central, latest_pm25_ug_m3: 95.4, latest_pm25_at: hoursAgo(25) };
+    render(<StationMap stations={[old]} selected={old} latest={latest} onChoose={() => {}} />);
+    const pin = await screen.findByRole("button", { name: "Đà Nẵng Central" });
+    expect(pin.className).toContain("pm25-unknown");
+    expect(screen.getByText(/more than 24 hours old/)).toBeTruthy();
+  });
+
+  it("shows the newer scanned reading of a station whose history has stopped", () => {
+    const scanned = { ...central, latest_pm25_ug_m3: 12.5, latest_pm25_at: hoursAgo(2) };
+    const row = { ...examples.latest.response.data.latest_usable, value_ug_m3: 77, hour_start: hoursAgo(96) };
+    const stopped = { ...latest, data: { data: { latest_observation: row, latest_usable: row } } } as never;
+    render(<StationMap stations={[scanned]} selected={scanned} latest={stopped} onChoose={() => {}} />);
+    const panel = within(screen.getByRole("group", { name: "Selected station" }));
+    expect(panel.getByText(/12\.5/)).toBeTruthy();
+    expect(panel.queryByText(/77/)).toBeNull();
   });
 });

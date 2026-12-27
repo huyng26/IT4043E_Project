@@ -1,0 +1,76 @@
+# Nightly retraining (ml.retrain): pause spark-speed -> batch recount -> features -> train ->
+# compare with the served model -> forecasts -> resume spark-speed. 19:00 UTC is 02:00 in
+# Vietnam and Thailand, when nobody watches the dashboard. A run takes about 30-40 minutes;
+# the speed job then catches up from its checkpoint. Forecasts cover 24 h from the recount,
+# so a daily run keeps the Forecast page filled. Run one now with:
+#   kubectl -n urban-air create job --from=cronjob/ml-retrain ml-retrain-manual
+# Stop the schedule with:
+#   kubectl -n urban-air patch cronjob ml-retrain -p '{"spec":{"suspend":true}}'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ml-retrain
+spec:
+  schedule: "0 19 * * *"
+  timeZone: Etc/UTC
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # a retry would pause the speed job a second time
+      activeDeadlineSeconds: 9000 # 2.5 h; on expiry SIGTERM makes the run resume spark-speed
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ml-retrain
+        spec:
+          restartPolicy: Never
+          serviceAccountName: ml-retrain
+          enableServiceLinks: false
+          terminationGracePeriodSeconds: 60
+          containers:
+            - name: driver
+              image: urban-air-quality-spark-k8s:local
+              imagePullPolicy: Never
+              args:
+                - driver
+                - ml.retrain
+                - --idle-timeout=600
+              env:
+                - name: POD_IP
+                  valueFrom: {fieldRef: {fieldPath: status.podIP}}
+                - name: POD_NAME
+                  valueFrom: {fieldRef: {fieldPath: metadata.name}}
+                - name: POD_NAMESPACE
+                  valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+                - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
+                - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
+                # The recount rereads the whole archive every night. With the cluster default of
+                # 4 shuffle partitions and a 2g heap its executor ran out of memory (25 and 26
+                # December 2026). More, smaller partitions keep each task small; the larger heap
+                # fits because spark-speed is paused. Raise the partitions as the archive grows.
+                - name: PYSPARK_SUBMIT_ARGS
+                  value: >-
+                    --conf spark.executor.memory=3g
+                    --conf spark.sql.shuffle.partitions=24
+                    pyspark-shell
+              envFrom:
+                - configMapRef: {name: app-config}
+                - configMapRef: {name: ml-params}
+                - secretRef: {name: mongo-app}
+              # 100m, not the usual 300m: this pod must fit next to the running speed job,
+              # because it is the pod that pauses it. Its CPU need is the one driver at a time.
+              resources:
+                requests: {cpu: 100m, memory: 1Gi}
+                limits: {memory: 1536Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+              volumeMounts:
+                - {name: config, mountPath: /etc/spark-k8s}
+          volumes:
+            - name: config
+              configMap:
+                name: spark-config

@@ -80,6 +80,15 @@ class ForecastRouteTests(unittest.TestCase):
         self.assertEqual(self.get("/api/v1/forecasts", station_id="demo:1",
                                   origin="2026-03-01T11:00:00Z")["meta"]["status"], "unavailable")
 
+    def test_forecast_stations_lists_only_places_with_numbers(self):
+        self.assertEqual(self.get("/api/v1/forecasts/stations")["data"], [])
+        self.publish(sample_card("m1"), "m1")
+        self.live.predictions.append(stored(prediction_row(
+            "demo:2", ORIGIN, 1, "m1", value=None, status="unavailable")))
+        self.live.predictions.append(stored(prediction_row("demo:3", ORIGIN, 1, "old-model")))
+        body = self.get("/api/v1/forecasts/stations")
+        self.assertEqual((body["meta"]["status"], body["data"]), ("ready", ["demo:1"]))
+
     def test_a_baseline_forecast_is_labeled(self):
         self.publish(sample_card("m1", promoted=False), "persistence:m1", policy="persistence")
         body = self.get("/api/v1/forecasts", station_id="demo:1")

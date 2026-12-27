@@ -361,8 +361,20 @@ submission.
 - **Historical metrics (2026-11-25, Compose replay):** p50 9.9 s, p95 16.7 s, max
   18.5 s (2 s trigger, 300 records/batch). K3s 100k / 1M benchmark tables and cold/warm
   timings: `[Pending cluster run — P8.2]`.
+- **Cluster metrics (2026-12-21, single-node K3s):** the speed job fell behind because one
+  PM2.5 record could cause 51 separate journaled MongoDB writes. Grouping them into 3 raised
+  full-batch throughput from 7.6 to 34.9 records/s (about 4.6 times). The ingest stage fell
+  from 852 s to 186–242 s, while the unchanged recompute stage stayed at about 60 s. A batch
+  rebuild of 1.81 million records then covered the old backlog, and speed lag reached 0.
+  Weather records have one key each and did not benefit: a live weather round still ran at
+  about 22 records/s against 29 arriving, and its mean delay peaked at 14.5 minutes.
+  Following 50 places instead of 894 cut a round to 5,801 records, fully served in about 4
+  minutes (mean delay 82–154 s; the 30-second batch target is still missed during a round).
+  Method, limits and rejected options:
+  [speed optimization evidence](evidence/speed-optimization-2026-12-21.md).
 
 **Key Takeaways**
+- Find the slow stage before tuning: here it was the number of durable writes, not Spark.
 - Slim nested arrays *before* a shuffle join (for example, keeping only `available_at`
   and usable canonical values from weather vintages).
 - Separate cold (first-run) from warm timings and record that a slower optimization is

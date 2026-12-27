@@ -1,6 +1,7 @@
 import { divIcon, layerGroup, marker, type Map as LeafletMap, type Marker } from "leaflet";
 import { useEffect, useRef } from "react";
-import { placePm25, pm25Level, stationName, type StationPlace } from "./stations";
+import { isRecent, placePm25, pm25Level, stationName, type StationPlace } from "./stations";
+import type { Station } from "../types";
 
 type ChooseStation = (stationId: string) => void;
 
@@ -36,7 +37,7 @@ function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
     ? `${multiple ? `${place.stations.length} stations · up to` : `${title} ·`} ${value.toFixed(1)} µg/m³ (${level.label})`
     : multiple
       ? title
-      : `${title} · No recent PM2.5`;
+      : `${title} · No recent PM2.5${lastReading(station)}`;
   pin.bindTooltip(summary, { direction: "top", offset: [0, -6] });
   let iconElement: HTMLElement | undefined;
 
@@ -79,6 +80,13 @@ function createMarker(place: StationPlace, onChoose: ChooseStation): Marker {
   return pin;
 }
 
+/** The old value and its day, for a station whose reading is too old to color. */
+function lastReading(station: Station): string {
+  const { latest_pm25_ug_m3: value, latest_pm25_at: at } = station;
+  if (value == null || !Number.isFinite(value) || !at) return "";
+  return ` (last ${value.toFixed(1)} µg/m³ on ${at.slice(0, 10)})`;
+}
+
 function stationChoices(place: StationPlace, onChoose: ChooseStation): HTMLElement {
   const list = document.createElement("ul");
   list.className = "station-map-choices";
@@ -94,7 +102,9 @@ function stationChoices(place: StationPlace, onChoose: ChooseStation): HTMLEleme
     if (value != null && Number.isFinite(value)) {
       const reading = document.createElement("span");
       reading.className = "station-choice-pm25";
-      reading.textContent = `${value.toFixed(1)} µg/m³`;
+      reading.textContent = isRecent(station)
+        ? `${value.toFixed(1)} µg/m³`
+        : `No recent PM2.5${lastReading(station)}`;
       item.append(reading);
     }
     list.append(item);

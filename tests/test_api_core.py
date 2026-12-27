@@ -287,6 +287,32 @@ class MongoRepositoryTests(unittest.TestCase):
         self.assertIsNone(second["rows"][0]["weather_location_id"])
         self.assertIsNone(second["next_after"])
 
+    def test_map_reading_is_the_newer_of_history_and_the_global_latest_scan(self):
+        def at(hour):
+            return datetime(2026, 3, 1, hour)  # MongoDB returns naive UTC
+
+        def scanned(station_id, value, hour, unit="µg/m³"):
+            return {"station_id": station_id, "parameter": "pm25", "unit": unit,
+                    "value": value, "observed_at": at(hour)}
+
+        def measured(station_id, value, hour):
+            return {"station_id": station_id, "parameter": "pm25",
+                    "value_ug_m3": value, "period_end": at(hour)}
+
+        ids = [f"openaq:{n}" for n in range(1, 7)]
+        database = FakeDatabase(
+            stations=[station(i) for i in ids],
+            latest_measurements=[measured("openaq:1", 10.0, 2), measured("openaq:2", 20.0, 9),
+                                 measured("openaq:4", 40.0, 2), measured("openaq:5", 50.0, 2)],
+            source_latest=[scanned("openaq:1", 11.0, 8), scanned("openaq:2", 21.0, 9),
+                           scanned("openaq:3", 31.0, 8), scanned("openaq:4", -999.0, 8),
+                           scanned("openaq:5", 51.0, 8, unit="ppm")])
+        rows = MongoRepository({"live": database}).stations(
+            scope="live", run_id=None, country=None, query=None, limit=10, after=None)["rows"]
+        self.assertEqual([r["latest_pm25_ug_m3"] for r in rows],
+                         [11.0, 20.0, 31.0, 40.0, 50.0, None])
+        self.assertEqual(rows[0]["latest_pm25_at"], at(8).replace(tzinfo=timezone.utc))
+
     def test_unknown_station(self):
         repository = MongoRepository({"live": FakeDatabase(), "experiment": FakeDatabase()})
         with self.assertRaises(NotFound):

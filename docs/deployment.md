@@ -311,8 +311,8 @@ to latest and claim completeness.
 | Archive | Up to 60-second commit cycle | Independent progress; never advance across gaps |
 | Recent batch | Reconcile recent seven days at the end of a session | Read complete prerequisite revision/context history |
 | Full batch | On snapshot/rule change and before final evaluation | Run within the session, not an unattended nightly assumption |
-| Forecast inference | Hourly while online, after eligible products are ready | No predictions claimed during unavailable periods |
-| Training | On a new approved feature/split snapshot | On demand; do not retrain on each replay |
+| Forecast inference | Daily, at the end of the `ml-retrain` run (19:00 UTC) | No predictions claimed during unavailable periods |
+| Training | Daily `ml-retrain` CronJob: recount, train, keep the better model ([forecasting](forecasting.md#scheduled-retraining)) | Pauses `spark-speed` for about 30-40 minutes |
 | Dashboard refresh | About 30 seconds while open | Bounded queries; cancel stale requests |
 
 Initial source-stale threshold is the greater of two hours and three known reporting

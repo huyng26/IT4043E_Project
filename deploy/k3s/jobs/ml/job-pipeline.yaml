@@ -29,6 +29,7 @@ spec:
             - --weather-model=$(WEATHER_MODEL)
             - --output=$(FEATURES_ROOT)/$(FEATURE_VERSION)
             - --origins=$(ORIGINS)
+            - --pm25-source=$(PM25_SOURCE)
           env:
             - name: POD_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}

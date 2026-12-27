@@ -1,5 +1,7 @@
 """Versioned regular collections: uniqueness and corrections require explicit keys."""
 
+from database.scans import KEEP_DAYS
+
 SCHEMA_VERSION = 2
 
 
@@ -48,6 +50,10 @@ VALIDATORS = {
         ["sensor_id", "observed_at", "collected_at", "payload_hash"],
         {"observed_at": {"bsonType": "date"}},
     ),
+    "scanned_hours": validator(
+        ["station_id", "sensor_id", "hour_start", "value_ug_m3", "scan_order"],
+        {"hour_start": {"bsonType": "date"}},
+    ),
     "weather_locations": validator(["latitude", "longitude"], {}),
     "collector_latest": validator(
         ["sensor_id", "observed_at", "collected_at", "payload_hash"],
@@ -88,6 +94,10 @@ INDEXES = {
     ],
     "latest_measurements": [([("station_id", 1), ("parameter", 1)], {})],
     "source_latest": [([("station_id", 1), ("parameter", 1), ("observed_at", -1)], {})],
+    "scanned_hours": [
+        ([("station_id", 1), ("hour_start", 1)], {}),
+        ([("hour_start", 1)], {"expireAfterSeconds": KEEP_DAYS * 86_400}),
+    ],
     "station_weather": [([("weather_location_id", 1), ("station_id", 1)], {})],
     "collector_latest": [([("sensor_id", 1)], {})],
     "stream_rejections": [

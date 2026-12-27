@@ -19,6 +19,7 @@ from database.documents import (
     now,
     order_time,
 )
+from database.scans import SCANNED, scanned_hour
 from database.schema import INDEXES, VALIDATORS
 
 PROVIDER_NAMES = {"open-meteo-aq": "Open-Meteo Air Quality", "waqi": "World Air Quality Index"}
@@ -39,6 +40,7 @@ class MongoDB:
         self.db = self.client[
             database or os.getenv("MONGO_DATABASE", "urban_air_quality")
         ]
+        self._charted = None  # stations with a PM2.5 series, read once per client
 
     def __enter__(self):
         return self
@@ -468,6 +470,29 @@ class MongoDB:
         }
         self._replace_if_newer(collection, sensor_id, document, "snapshot_order")
         return document["details_pending"]
+
+    def save_scanned_hour(self, envelope):
+        """Keep one scanned hourly value of a station that has a PM2.5 series.
+
+        The other stations of the global scan are not on the map: keeping them would
+        cost ten times the writes for values nobody can open.
+        """
+        if self._charted is None:
+            self._charted = set(self.db.latest_measurements.distinct("station_id"))
+        if envelope["station_id"] not in self._charted:
+            return None
+        document = scanned_hour(
+            station_id=envelope["station_id"],
+            sensor_id=f"openaq:{envelope['provider_payload']['sensorsId']}",
+            parameter=envelope["parameter"],
+            unit=envelope["unit"],
+            value=envelope["value"],
+            observed_at=utc_time(envelope["observed_at"], "observed_at"),
+            collected_at=utc_time(envelope["collected_at"], "collected_at"),
+        )
+        if document is not None:
+            self._replace_if_newer(SCANNED, document["_id"], document, "scan_order")
+        return document
 
     def mark_latest_dispatched(self, sensor_id, payload, *, collection="source_latest"):
         if collection not in ("source_latest", "collector_latest"):

@@ -239,6 +239,23 @@ def select_pm25_source(pm25: DataFrame, source: str | None) -> DataFrame:
     return pm25.where(F.col("station_id").startswith(source + ":"))
 
 
+def apply_pm25_source(spark: SparkSession, pm25: DataFrame, context: BatchContext,
+                      source: str | None) -> tuple[DataFrame, BatchContext]:
+    """The PM2.5 series one model may see; training and prediction share this rule.
+
+    ``None`` keeps every station. A named source or ``fused`` keeps only stations of the
+    mapping file, so that file also decides which places are used.
+    """
+    if not source:
+        return pm25, context
+    if source == FUSED:
+        return fuse_pm25(spark, pm25, context), fused_context(context)
+    mapped = spark.createDataFrame(
+        [(station,) for station, _ in station_links(context)], "station_id string")
+    return select_pm25_source(pm25, source).join(
+        F.broadcast(mapped), "station_id", "left_semi"), context
+
+
 def generation_info(spark: SparkSession, directory: str) -> dict[str, Any] | None:
     """Identity of the batch generation (its ``manifest`` text), if it was written."""
     try:
@@ -516,13 +533,9 @@ def write_features(
                               "use a new --output or --overwrite")
     pm25, weather = read_products(spark, products, origins)
     targets = read_products(spark, targets_products, origins)[0] if targets_products else None
-    if pm25_source == FUSED:
-        pm25 = fuse_pm25(spark, pm25, context)
-        targets = fuse_pm25(spark, targets, context) if targets is not None else None
-        context = fused_context(context)
-    else:
-        pm25 = select_pm25_source(pm25, pm25_source)
-        targets = select_pm25_source(targets, pm25_source) if targets is not None else None
+    if targets is not None:
+        targets, _ = apply_pm25_source(spark, targets, context, pm25_source)
+    pm25, context = apply_pm25_source(spark, pm25, context, pm25_source)
     dims = dimensions(spark, context, weather_model)
     optimised = build_features(pm25, weather, dims, origins, targets=targets)
     naive = build_features(pm25, weather, dims, origins, targets=targets, optimised=False)
@@ -588,7 +601,8 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--weather-model", help="use only this weather model for every station")
     result.add_argument("--pm25-source",
                         help="'fused' = one series per city (openaq > waqi > open-meteo-aq); "
-                             "or one source such as openaq; default: every station as is")
+                             "or one source such as openaq, mapped stations only; "
+                             "default: every station as is")
     result.add_argument("--output", required=True, help="<features root>/<feature_version>")
     result.add_argument("--origins", required=True, help="START/END[/STEP_HOURS], END exclusive")
     result.add_argument("--overwrite", action="store_true")

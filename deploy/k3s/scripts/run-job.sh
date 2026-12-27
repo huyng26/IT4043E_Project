@@ -34,7 +34,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -n "${target}" ]] || die "usage: run-job.sh JOBS_DIR [--pause-speed] [--timeout 60m]"
-if [[ -d "${target}" ]]; then dir="$(cd "${target}" && pwd)"; elif [[ -d "${jobs_root}/${target}" ]]; then dir="${jobs_root}/${target}"; else die "no such jobs directory: ${target}"; fi
+# The repository root also has ml/ and bench/ code folders: a path counts only if it is a kustomization.
+if [[ -f "${target}/kustomization.yaml" ]]; then dir="$(cd "${target}" && pwd)"; elif [[ -d "${jobs_root}/${target}" ]]; then dir="${jobs_root}/${target}"; else die "no such jobs directory: ${target}"; fi
 [[ -f "${dir}/kustomization.yaml" ]] || die "${dir}/kustomization.yaml not found"
 command -v kubectl > /dev/null || die "kubectl not found"
 

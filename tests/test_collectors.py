@@ -20,7 +20,12 @@ except ImportError as error:
     ) from None
 
 from collectors import http
-from collectors.catalog import pm25_sensor_ids, select_city_stations, station_city_key
+from collectors.catalog import (
+    pm25_sensor_ids,
+    select_city_stations,
+    station_city_key,
+    sync_city_selection,
+)
 from collectors.http import HTTPClient, SourceHTTPError, reset_seconds
 from collectors.openaq import OpenAQ, adapt_measurement, coverage_report
 from collectors.service import recover_pending, stage_latest
@@ -322,6 +327,9 @@ class SettingsTests(unittest.TestCase):
             "one_station_per_city bool": ("openaq", "one_station_per_city", 1),
             "active_within_days int": ("openaq", "active_within_days", True),
             "active_within_days negative": ("openaq", "active_within_days", -1),
+            "station_ids not a list": ("openaq", "station_ids", "openaq:1"),
+            "station_ids wrong source": ("openaq", "station_ids", ["waqi:1"]),
+            "station_ids repeated": ("openaq", "station_ids", ["openaq:1", "openaq:1"]),
             "multiple models": ("weather", "model", "gfs_seamless,icon_seamless"),
             "coordinates": (
                 "weather",
@@ -337,6 +345,17 @@ class SettingsTests(unittest.TestCase):
                 config[section][field] = value
             with self.subTest(label), self.assertRaises(ValueError):
                 self.load(config)
+
+    def test_station_ids_default_to_every_city(self):
+        config = deepcopy(self.config)
+        del config["openaq"]["station_ids"]
+        self.assertEqual(self.load(config)["openaq"]["station_ids"], [])
+
+    def test_station_ids_need_a_selection_mode(self):
+        config = deepcopy(self.config)
+        config["openaq"].update(pm25_only=False, one_station_per_city=False)
+        with self.assertRaises(ValueError):
+            self.load(config)
 
 
 class CitySelectionTests(unittest.TestCase):
@@ -441,6 +460,51 @@ class CitySelectionTests(unittest.TestCase):
                 "country:JP": ("openaq:5", 502),
             },
         )
+
+    def _selected_jobs(self, station_ids):
+        """Run the real reconcile over three stations and return the kept sensor jobs."""
+        rows = [
+            {
+                "_id": f"openaq:{n}",
+                "source_id": n,
+                "country_code": "VN",
+                "locality": f"city {n}",
+                "is_mobile": False,
+                "is_monitor": True,
+                "provider_payload": {
+                    "sensors": [{"id": n * 100, "parameter": {"name": "pm25"}}]
+                },
+            }
+            for n in (1, 2, 3)
+        ]
+
+        def find(query, _projection):
+            wanted = query.get("_id", {}).get("$in")
+            cursor = mock.MagicMock()
+            cursor.batch_size.return_value = [
+                row for row in rows if wanted is None or row["_id"] in wanted
+            ]
+            return cursor
+
+        store = mock.MagicMock()
+        store.mongodb.db.stations.find.side_effect = find
+        store.mongodb.db.parameters.find.return_value = []
+        config = {
+            "openaq": {"one_station_per_city": True, "station_ids": station_ids},
+            "weather": {"enabled": False, "coordinate_precision": 1},
+        }
+        sync_city_selection(store, config)
+        return next(
+            call.kwargs["keep_ids"]
+            for call in store.reconcile_enabled_jobs.call_args_list
+            if call.kwargs["kinds"] == ["sensor"]
+        )
+
+    def test_station_ids_limit_the_followed_cities(self):
+        self.assertEqual(
+            self._selected_jobs(["openaq:2"]), {"openaq:sensor:200"}
+        )
+        self.assertEqual(len(self._selected_jobs([])), 3)
 
 
 class StageLatestGuardTests(unittest.TestCase):

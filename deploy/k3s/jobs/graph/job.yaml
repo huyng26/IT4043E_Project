@@ -37,6 +37,14 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.name}}
             - {name: SPARK_MASTER, value: "k8s://https://kubernetes.default.svc:443"}
             - {name: SPARK_DEFAULTS_FILE, value: /etc/spark-k8s/spark-defaults.conf}
+            # connectedComponents iterates on ~28k stations: its adaptive plan strings filled the
+            # 768m driver heap through the event log, so cap them and keep fewer in the UI.
+            - name: PYSPARK_SUBMIT_ARGS
+              value: >-
+                --driver-memory 900m
+                --conf spark.sql.maxPlanStringLength=20000
+                --conf spark.sql.ui.retainedExecutions=20
+                pyspark-shell
           envFrom:
             - configMapRef: {name: app-config}
             - configMapRef: {name: station-graph-params}
