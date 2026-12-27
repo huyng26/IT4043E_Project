@@ -106,7 +106,6 @@ class RegenerateTests(unittest.TestCase):
 
 def stale(envelope):
     """What the pre-5bf84c9 collector staged: the explicit negative became a flag."""
-    from collectors.openaq import adapt_measurement  # noqa: F401  (deps present)
     from models import MeasurementEvent
 
     old = dict(envelope, source_flags=[STALE_FLAG])

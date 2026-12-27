@@ -175,7 +175,7 @@ This map connects the policy above to existing code. Versioned interfaces are in
 | `streaming/quality_batch.py` | Implemented, synthetic input only | Real archive run — P5 gate; see [batch/serving](batch-serving.md) |
 | `api/quality.py` | Placeholder | Bounded quality/comparison API — P6 |
 | `ml/quality_features.py` | Placeholder | Availability-aware quality features — P7 |
-| `dashboard/quality/README.md` | Requirements | React comparison views — P6 |
+| `dashboard/src/views/Quality.tsx` | React quality and comparison views | Implemented in P6; see [API and dashboard](api-dashboard.md) |
 | `config/quality.example.json` | Disabled example; rules-v1/injector-v2 | Versioned v2 example, still disabled — P2 |
 
 Proposed supporting modules include snapshot export, raw archival and a serving

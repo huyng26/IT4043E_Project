@@ -41,7 +41,7 @@ kubectl -n urban-air create configmap hdfs-bootstrap --from-literal=HDFS_ALLOW_F
 
 # 4. Install the reduced overlay and wait
 deploy/k3s/scripts/preflight.sh      # reports the second node label as a problem: expected here
-kubectl apply -k deploy/k3s/overlays/single-node
+kubectl apply -k deploy/local/single-node
 kubectl -n urban-air wait --for=condition=complete job/init-topics job/init-hdfs job/init-schema --timeout=20m
 kubectl -n urban-air delete configmap hdfs-bootstrap
 
@@ -67,5 +67,5 @@ check reads the second DataNode and will report it as unreadable.
 | Resource requests | `deploy/k3s` | smaller for Kafka, MongoDB, archiver |
 | HDFS reserved free space | 32 GiB | 2 GiB |
 
-The overlay's configuration copies live in `deploy/k3s/overlays/single-node/`;
+The overlay's configuration copies live in `deploy/local/single-node/`;
 `tests/test_deploy.py` checks that they differ from the base only in these settings.
