@@ -195,6 +195,18 @@ class MemoryRepository:
         return {"status": "ready", "reason": serving_note(chosen or {}),
                 "rows": [forecast_view(d) for d in rows]}
 
+    def forecast_stations(self, *, scope, run_id):
+        data = self._scope(scope, run_id)
+        served = next((m for m in data.models.values() if m.get("serving")), None)
+        if served is None:
+            return {"status": "unavailable", "reason": NO_FORECAST, "rows": []}
+        label = (served["model_id"] if served["serving_policy"] == "model"
+                 else "persistence:" + served["model_id"])
+        rows = sorted({d["station_id"] for d in data.predictions
+                       if d["model_id"] == label and d["prediction_ug_m3"] is not None})
+        return {"status": "ready" if rows else "unavailable",
+                "reason": serving_note(served) if rows else NO_PREDICTIONS, "rows": rows}
+
     def model_metrics(self, *, model_id, split):
         stored = [m for d in self.scopes.values() for m in d.models.values()]
         wanted = model_id.removeprefix("persistence:")

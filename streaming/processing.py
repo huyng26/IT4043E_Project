@@ -209,6 +209,7 @@ class EventProcessor:
                 envelope.get("raw_response_id"),
                 track_dispatch=False,
             )
+            self.repository.save_scanned_hour(envelope)
         else:
             payload = envelope["provider_payload"]
             kind = envelope["record_type"]

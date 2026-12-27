@@ -46,6 +46,15 @@ def load_settings(path=None):
     active_days = aq.setdefault("active_within_days", 0)
     if type(active_days) is not int or active_days < 0:
         raise ValueError("active_within_days must be a non-negative integer")
+    station_ids = aq.setdefault("station_ids", [])
+    if (
+        not isinstance(station_ids, list)
+        or not all(isinstance(i, str) and i.startswith("openaq:") for i in station_ids)
+        or len(set(station_ids)) != len(station_ids)
+    ):
+        raise ValueError("station_ids must be a list of unique 'openaq:<id>' strings")
+    if station_ids and not (aq["pm25_only"] or aq["one_station_per_city"]):
+        raise ValueError("station_ids needs pm25_only or one_station_per_city")
     if type(aq["page_size"]) is not int or not 1 <= aq["page_size"] <= 1000:
         raise ValueError("page_size must be 1..1000")
     if scheduler["lease_seconds"] < 30:

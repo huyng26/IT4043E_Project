@@ -206,10 +206,10 @@ def sync_city_selection(store, config):
         "provider_payload.datetimeLast.utc": 1,
         "provider_payload.sensors": 1,
     }
-    candidates = db.stations.find(
-        {"source": "openaq", "is_mobile": False, "parameter_names": "pm25"},
-        projection,
-    ).batch_size(500)
+    query = {"source": "openaq", "is_mobile": False, "parameter_names": "pm25"}
+    if aq_cfg.get("station_ids"):  # Follow only these stations; empty means every city.
+        query["_id"] = {"$in": list(aq_cfg["station_ids"])}
+    candidates = db.stations.find(query, projection).batch_size(500)
     if one_per_city:
         selected = select_city_stations(candidates, cutoff_iso=cutoff_iso)
     else:

@@ -369,6 +369,14 @@ def create_app(repository: ProductRepository | None = None, reports: Any = None,
         return {"meta": meta(context, result["status"], reason=result.get("reason")),
                 "data": result["rows"]}
 
+    @app.get("/api/v1/forecasts/stations", response_model=s.ForecastStationsResponse,
+             responses=ERRORS)
+    def forecast_stations(context: ScopeParam):
+        """Station ids the served model has predictions for."""
+        result = repo.forecast_stations(**context.arguments())
+        return {"meta": meta(context, result["status"], reason=result.get("reason")),
+                "data": result["rows"]}
+
     @app.get("/api/v1/models/{model_id}/metrics", response_model=s.ModelMetricsResponse, responses=ERRORS)
     def model_metrics(model_id: Identifier):
         # The held-out test split; validation numbers stay in the model card.

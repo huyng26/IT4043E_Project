@@ -250,6 +250,13 @@ def latest_origin(database: Any, scope: str, run_id: str, station_id: str, model
     return None if document is None else document["origin"]
 
 
+def predicted_stations(database: Any, scope: str, run_id: str, model_id: str) -> list[str]:
+    """Stations with at least one numeric prediction of this model label."""
+    return sorted(database[PREDICTIONS].distinct("station_id", {
+        "scope": scope, "run_id": run_id, "model_id": model_id,
+        "prediction_ug_m3": {"$ne": None}}))
+
+
 def read_predictions(database: Any, scope: str, run_id: str, station_id: str, model_id: str,
                      origin: datetime, horizon: int | None = None) -> list[dict[str, Any]]:
     query: dict[str, Any] = {"scope": scope, "run_id": run_id, "station_id": station_id,

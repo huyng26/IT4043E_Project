@@ -11,7 +11,8 @@ Utc = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(tim
 Scope = Literal["live", "experiment"]
 Domain = Literal["pm25", "weather"]
 Status = Literal["ready", "empty", "stale", "recomputing", "unavailable", "failed"]
-Execution = Literal["batch", "speed"]
+# scan: an hourly value kept from the global latest-value scan, without quality rules.
+Execution = Literal["batch", "speed", "scan"]
 
 
 class RunInfo(BaseModel):
@@ -295,6 +296,11 @@ class ComparisonResponse(BaseModel):
 class ForecastsResponse(BaseModel):
     meta: Meta
     data: list[Forecast]
+
+
+class ForecastStationsResponse(BaseModel):
+    meta: Meta
+    data: list[str]
 
 
 class ModelMetricsResponse(BaseModel):
