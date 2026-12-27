@@ -17,7 +17,7 @@ generatorOptions:
 configMapGenerator:
   - name: station-graph-params
     literals:
-      - GRAPH_VERSION=REPLACE-ME
+      - GRAPH_VERSION=live-v1
       - STATIONS=mongo # or a Parquet/JSON path with station_id, latitude, longitude, country_code, locality
       - MEASUREMENTS=
       - TRAIN_START=
