@@ -220,8 +220,8 @@ kubectl -n urban-air create configmap hdfs-bootstrap --from-literal=HDFS_ALLOW_F
 deploy/k3s/scripts/preflight.sh
 kubectl apply -k deploy/k3s
 
-# OR for 1-node VM (see Troubleshooting if Kustomize v5 reports a ../.. cycle or init-hdfs waits for 2 DataNodes):
-# kubectl apply -k deploy/k3s/overlays/single-node
+# OR for 1-node VM (see Troubleshooting if init-hdfs waits for 2 DataNodes):
+# kubectl apply -k deploy/local/single-node
 
 kubectl -n urban-air wait --for=condition=complete job/init-topics job/init-hdfs job/init-schema --timeout=15m
 kubectl -n urban-air delete configmap hdfs-bootstrap
@@ -400,8 +400,7 @@ kubectl -n urban-air rollout status deployment/api deployment/dashboard --timeou
 | `kubectl` fails with `permission denied` on `/etc/rancher/k3s/k3s.yaml` | Export `KUBECONFIG="$HOME/.kube/config"` (created by `bootstrap-node.sh`). |
 | `kubectl logs` fails with `socks connect ... :10250 connection refused` | `HTTPS_PROXY` is set in `/etc/systemd/system/k3s.service.env` without `NO_PROXY` for private/cluster CIDRs (`127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,localhost,.svc,.cluster.local`). Add `NO_PROXY`/`no_proxy` and restart `k3s`. |
 | `mongodb-0` crashes with `Linux kernel versions 6.19 and newer has a known incompatibility` | Known MongoDB `8.0.34` check (`SERVER-121912`) on newer Ubuntu Azure kernels (e.g. `7.0.0-azure`). Bump the pinned image in [deploy/k3s/mongodb.yaml](deploy/k3s/mongodb.yaml) to `mongo:8.0.40@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c`. |
-| `kubectl apply -k deploy/k3s/overlays/single-node` fails with `cycle detected` | Kustomize v5+ forbids an overlay inside `deploy/k3s/` from referencing ancestor `../..`. Copy the overlay outside `deploy/k3s/` (e.g. `deploy/local/single-node`) with `resources: [../../k3s]`. |
-| `init-hdfs` times out on 1-node cluster | [deploy/k3s/config/init-hdfs.sh](deploy/k3s/config/init-hdfs.sh) checks for 2 live DataNodes by default. Make the threshold configurable (`HDFS_MIN_DATANODES="${HDFS_MIN_DATANODES:-2}"`) and set `HDFS_MIN_DATANODES=1` in the single-node overlay. |
+| `init-hdfs` times out on 1-node cluster | [deploy/k3s/config/init-hdfs.sh](deploy/k3s/config/init-hdfs.sh) checks for 2 live DataNodes by default; `deploy/local/single-node/` sets `HDFS_MIN_DATANODES=1`. |
 | `node-exporter` blocked by `PodSecurity "baseline:latest"` | Label the namespace (`kubectl label ns urban-air pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=baseline --overwrite`) before applying `deploy/k3s/monitoring`. |
 
 ---

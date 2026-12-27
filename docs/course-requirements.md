@@ -107,7 +107,7 @@ pollution transport.
 | | Components and roles | [Architecture: ownership](architecture.md#ownership) | Done |
 | | Data-flow and interaction diagrams | [Diagrams](diagrams/README.md) | Done; regenerate images once the design is final |
 | 3. Implementation details | Source code with documentation | Repository and these docs | Partial; grows with each phase |
-| | Environment-specific configuration | `config/`, `.env.example`, `deploy/azure/config.env.example`, `deploy/k3s/config/`, `deploy/k3s/overlays/single-node/`, `deploy/k3s/secrets/*.env.example` | Done |
+| | Environment-specific configuration | `config/`, `.env.example`, `deploy/azure/config.env.example`, `deploy/k3s/config/`, `deploy/local/single-node/`, `deploy/k3s/secrets/*.env.example` | Done |
 | | Deployment strategy | [Deployment and operations](deployment.md) | Partial; scripts and runbook written, never run (P3.2) |
 | | Monitoring setup | Chosen: metrics-server + Spark UI/History Server + `check-health.sh` and `collect-evidence.sh`; optional Prometheus/Grafana in `deploy/k3s/monitoring/` ([monitoring setup](deployment.md#monitoring-setup-what-exists)) | Partial; code written, cluster evidence pending |
 | 4. Lessons learned | Lessons in the template below, across the 11 categories | Drafted in [report-draft.md](report-draft.md#2-lessons-learned-11-categories--draft) | Partial (draft; add cluster metrics after P1/P3.2–P9) |

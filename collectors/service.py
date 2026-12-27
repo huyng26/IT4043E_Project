@@ -1,6 +1,5 @@
 """Bounded polling/backfill with progress committed after all durable writes."""
 
-import logging
 import math
 from datetime import timedelta
 
@@ -8,10 +7,8 @@ from collectors.air_quality import adapt_air_quality, station_id as aq_station_i
 from collectors.openaq import adapt_measurement
 from collectors.waqi import adapt_feed
 from collectors.storage import now, rejected_envelope
-from collectors.weather import adapt_weather, fetch_weather
+from collectors.weather import adapt_weather
 from streaming.measurements import digest, parse_measurement, timestamp, utc_time
-
-LOGGER = logging.getLogger(__name__)
 
 
 def stage_latest(store, response, parameter, *, allow_new_jobs=True):
@@ -298,68 +295,3 @@ def collect_sensor(
         )
         start = stop
     return counts
-
-
-def backfill_openaq(client, store, settings, start, end):
-    if not settings["sensors"]:
-        raise ValueError("explicit sensor list required for bounded backfill")
-    if start >= end or end > now():
-        raise ValueError("backfill requires start < end <= current UTC time")
-    results = {}
-    for sensor in settings["sensors"]:
-        # A separate cursor for each explicitly bounded historical job.
-        key = f"openaq:backfill:{sensor['sensor_id']}:{start.isoformat()}:{end.isoformat()}"
-        previous = store.progress(key)
-        cursor = max(start, previous["completed_until"]) if previous else start
-        results[str(sensor["sensor_id"])] = collect_sensor(
-            client,
-            store,
-            sensor,
-            cursor,
-            end,
-            settings["window_hours"],
-            key,
-        )
-    return results
-
-
-def poll_weather(http, store, settings):
-    results, failures = {}, []
-    for location in settings["locations"]:
-        try:
-            previous = store.progress(f"weather:{location['location_id']}")
-            fetch_settings = dict(settings)
-            if previous:
-                missing_days = math.ceil(
-                    (now() - previous["completed_until"]).total_seconds() / 86400
-                )
-                fetch_settings["past_days"] = max(
-                    settings["past_days"], missing_days + 1
-                )
-                if fetch_settings["past_days"] > 92:
-                    raise ValueError(
-                        "weather gap exceeds forecast API history; archive backfill required"
-                    )
-            response = fetch_weather(http, location, fetch_settings)
-            envelopes = stage_weather(store, response, location, settings["model"])
-            store.complete(
-                f"weather:{location['location_id']}",
-                response.collected_at,
-                records=len(envelopes),
-                model=settings["model"],
-                latest_valid_time=max(
-                    utc_time(row["valid_time"], "valid_time") for row in envelopes
-                ),
-            )
-            results[location["location_id"]] = len(envelopes)
-        except Exception:
-            LOGGER.exception(
-                "Weather location %s failed; other locations continue",
-                location["location_id"],
-            )
-            failures.append(location["location_id"])
-    if failures:
-        raise RuntimeError(
-            f"weather failed locations: {failures}; durable progress retained"
-        )
-    return results

@@ -235,9 +235,6 @@ class MongoDB:
     def get_station(self, station_id):
         return self.db.stations.find_one({"_id": station_id, "schema_version": 2})
 
-    def get_sensor(self, sensor_id):
-        return self.db.sensors.find_one({"_id": sensor_id, "schema_version": 2})
-
     @staticmethod
     def _limit(limit):
         if type(limit) is not int or not 1 <= limit <= 1000:
@@ -270,35 +267,10 @@ class MongoDB:
             "cities", self._filters(country_code=country_code), after, limit
         )
 
-    def list_stations(
-        self, country_code=None, city_id=None, parameter=None, *, after=None, limit=100
-    ):
-        query = {
-            "schema_version": 2,
-            **self._filters(
-                country_code=country_code, city_id=city_id, parameter_names=parameter
-            ),
-        }
-        return self._page("stations", query, after, limit)
-
-    def list_sensors(self, station_id=None, parameter=None, *, after=None, limit=100):
-        return self._page(
-            "sensors",
-            {
-                "schema_version": 2,
-                **self._filters(station_id=station_id, **{"parameter.name": parameter}),
-            },
-            after,
-            limit,
-        )
-
     def iter_sensors(self):
         return (
             self.db.sensors.find({"schema_version": 2}).sort("_id", 1).batch_size(500)
         )
-
-    def iter_parameters(self):
-        return self.db.parameters.find({"schema_version": 2}).sort("source_id", 1)
 
     # Facts: revision history is immutable; guards make retries and stale writes safe.
     def _replace_if_newer(self, collection, identity, document, ordering):
@@ -344,26 +316,6 @@ class MongoDB:
             "latest_measurements", document["sensor_id"], latest, "latest_order"
         )
         return document["event_id"]
-
-    def get_latest(self, station_id, parameter=None, limit=100):
-        self._limit(limit)
-        return list(
-            self.db.latest_measurements.find(
-                self._filters(station_id=station_id, parameter=parameter)
-            )
-            .sort("sensor_id", 1)
-            .limit(limit)
-        )
-
-    def get_source_latest(self, station_id, parameter=None, limit=100):
-        self._limit(limit)
-        return list(
-            self.db.source_latest.find(
-                self._filters(station_id=station_id, parameter=parameter)
-            )
-            .sort([("observed_at", -1), ("_id", 1)])
-            .limit(limit)
-        )
 
     def get_measurements(
         self,
@@ -418,14 +370,6 @@ class MongoDB:
                 json.dumps([timestamp(last["period_end"]), last["_id"]]).encode()
             ).decode()
         return {"items": rows[:limit], "next_cursor": token}
-
-    def get_revisions(self, event_id, limit=100):
-        self._limit(limit)
-        return list(
-            self.db.measurement_revisions.find(self._filters(event_id=event_id))
-            .sort("revision_order", 1)
-            .limit(limit)
-        )
 
     def save_latest_snapshot(
         self,
@@ -555,15 +499,6 @@ class MongoDB:
             if document
             else None
         )
-
-    def get_weather_location_for_station(self, station_id):
-        mapping = self.db.station_weather.find_one({"_id": station_id})
-        if mapping is None:
-            return None
-        location = self.get_weather_location(mapping["weather_location_id"])
-        if location is not None:
-            location["station_ids"] = [station_id]
-        return location
 
     def save_weather(self, envelope):
         self.db.weather_vintages.update_one(
@@ -864,11 +799,6 @@ class MongoDB:
                 }
             },
             upsert=True,
-        )
-
-    def set_state(self, key, **fields):
-        self.db.control.update_one(
-            {"_id": key}, {"$set": {**fields, "updated_at": now()}}, upsert=True
         )
 
     def complete(self, key, until, **details):
@@ -1177,8 +1107,3 @@ class MongoDB:
 
     def iter_catalog_stations(self):
         return self.db.stations.find({}).batch_size(500)
-
-    def iter_legacy_stations(self):
-        return self.db.stations.find(
-            {"schema_version": {"$ne": 2}, "metadata": {"$type": "object"}}
-        ).batch_size(500)

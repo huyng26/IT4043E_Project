@@ -25,15 +25,15 @@ DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 K3S = DEPLOY / "k3s"
 CONFIG = K3S / "config"
 MONITORING = K3S / "monitoring"
-OVERLAYS = K3S / "overlays"
+SINGLE_NODE = DEPLOY / "local" / "single-node"
 SCRIPTS = K3S / "scripts"
 # The permanent stack and the on-demand jobs. The optional monitoring kustomization and the
-# overlays have their own tests below: they are applied separately and are not bound by the
-# permanent stack's rules (for example node-exporter must read the host).
+# single-node overlay have their own tests below: they are applied separately and are not bound
+# by the permanent stack's rules (for example node-exporter must read the host).
 MANIFESTS = sorted(
     p
     for p in K3S.rglob("*.yaml")
-    if p.parent != CONFIG and MONITORING not in p.parents and OVERLAYS not in p.parents
+    if p.parent != CONFIG and MONITORING not in p.parents
 )
 BASH = shutil.which("bash")
 # docs/deployment.md "Initial cluster resource envelope": cluster-wide headroom left after
@@ -940,7 +940,7 @@ class HistoryAndMonitoringTests(unittest.TestCase):
             self.assertLessEqual(limit, 16 - 2, pinned)
 
     def test_overlay_differs_from_the_base_only_in_the_documented_settings(self):
-        overlay = OVERLAYS / "single-node"
+        overlay = SINGLE_NODE
         cluster = {**spark_conf("spark-cluster.conf")}
         modified = dict(line.split(None, 1) for line in (overlay / "spark-cluster.conf").read_text().splitlines()
                         if line and not line.startswith("#"))  # fmt: skip
@@ -955,9 +955,9 @@ class HistoryAndMonitoringTests(unittest.TestCase):
         local = (overlay / "spark-local.conf").read_text()
         self.assertIn("spark.hadoop.dfs.replication 1", local)
         kustomization = self.yaml.safe_load((overlay / "kustomization.yaml").read_text())
-        self.assertEqual(kustomization["resources"], ["../.."])
+        self.assertEqual(kustomization["resources"], ["../../k3s"])
         patched = {p["target"]["name"] for p in kustomization["patches"]}
-        self.assertTrue({"hdfs-datanode", "mongodb", "urban-air-mongodb", "kafka", "archiver"} <= patched)
+        self.assertTrue({"hdfs-datanode", "mongodb", "urban-air-mongodb", "kafka", "archiver", "init-hdfs"} <= patched)
 
 
 if __name__ == "__main__":

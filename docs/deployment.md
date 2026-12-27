@@ -71,14 +71,13 @@ not another mandatory dependency.
 | `spark-history.yaml`, `spark-ui.yaml` | Spark History Server (event logs in HDFS) and Services for the speed job's and the archiver's driver UI (port 4040) |
 | `jobs/batch`, `jobs/archive-experiment` | On-demand Jobs, applied separately; other phases add `jobs/speed-experiment`, `jobs/spark-demos`, `jobs/ml`, `jobs/bench`, `jobs/graph` |
 | `monitoring/` | **Optional** Prometheus, Grafana, exporters; never part of `apply -k deploy/k3s` |
-| `overlays/single-node/` | One-node rehearsal ([local rehearsal](../deploy/local/README.md)); not for Azure |
 | `secrets/*.env.example` | Secret templates; real values stay outside the repository |
 | `scripts/preflight.sh` | Read-only checks before applying |
 | `scripts/check-health.sh`, `collect-evidence.sh`, `run-job.sh` | Session health check, evidence snapshot, run one job directory ([below](#session-checklist-and-evidence)) |
 
 Outside `deploy/k3s`: `deploy/azure/` creates, starts, stops and destroys the VMs,
 `deploy/vm/` prepares each VM and builds the images, `deploy/docker/` holds the Spark
-Dockerfiles (including the test image) and `deploy/local/` the single-node rehearsal.
+Dockerfiles (including the test image) and `deploy/local/` the single-node rehearsal (including `deploy/local/single-node/`, not for Azure).
 [Operations](#operations) below has the install, start and stop commands.
 
 ### Spark submission method
